@@ -48,7 +48,32 @@ curl.exe -s "http://localhost:8080/api/tickets?limit=20" -H "X-API-Key: ak-demo-
 # → {"tickets":[{"ticketId":"T...","status":"CLOSED"},...],"count":N}
 ```
 
-说明：告警 webhook、人工工单池、指标等运营侧接口位于内部网络边界，不走客户鉴权。
+说明：告警 webhook、IM 回调由各自的签名/网络边界保护，不走客户鉴权；人工工单池、指标、知识库等运营侧接口走 **运营人员鉴权**（见下）。
+
+### 鉴权（运营人员 RBAC）：X-Operator-Key + 固定角色矩阵
+
+客户与运营人员是两套身份：客户 `X-API-Key` 只代表租户，运营 `X-Operator-Key` 才携带角色。启动时自动灌入四个演示运营人员（demo key 仅限离线演示，生产由统一身份/入驻流程发放）：
+
+| 运营人员 | API-Key | 角色 | 能力 |
+|---|---|---|---|
+| 运营管理员 | `op-demo-admin` | `ADMIN` | 全部权限（含代完结人工任务） |
+| 审批专员 | `op-demo-approver` | `APPROVER` | 审批任意工单、看指标/人工池 |
+| 客服坐席 | `op-demo-agent` | `AGENT` | 认领/完结本人人工任务、看指标/人工池 |
+| 只读运营 | `op-demo-viewer` | `VIEWER` | 只读指标/人工池/工单 |
+
+权限矩阵集中在 `com.dolphin.identity.PermissionMatrix`；Web 层用 `@RequirePermission` + `AuthorizationInterceptor` 裁决（未认证 401、角色不足 403）。审批人/认领人/完结人一律取自安全上下文，**请求体里的 `approver` / `owner` 不再采信**；审计落 `actor` / `actor_type`。
+
+```bash
+# 运营侧接口无凭证 → 401;客户 key 调运营接口 → 403
+curl.exe -s http://localhost:8080/api/metrics/summary
+# → {"error":"未认证:请提供有效的访问凭证"}   (HTTP 401)
+
+# 审批专员审批(请求体伪造 approver 不生效,决策人=审批专员)
+curl.exe -s -X POST http://localhost:8080/api/tickets/{id}/approve \
+  -H "X-Operator-Key: op-demo-approver" -H "Content-Type: application/json" \
+  --data-binary "{\"approved\":true,\"approver\":\"hacker\",\"reason\":\"ok\"}"
+# → 202;approval_decision.approver=审批专员, approver_role=APPROVER
+```
 
 > 注：以下剧本的响应样例录制于 O8 异步化之前（当时 submit 同步返回终稿）。当前 submit/approve/reply 均为**受理即 202**（图执行异步进行），响应体形如 `{"ticketId":"...","status":"PROCESSING","accepted":true,"poll":"/api/tickets/{id}/status","events":"/api/tickets/{id}/events"}`；客户端轮询 `GET /{id}/status` 至 `done=true`，或订阅 `GET /{id}/events`(SSE) 获取终稿。工单终态、时间线与审计行为与样例一致。
 
@@ -191,7 +216,7 @@ curl.exe -s -X POST http://localhost:8080/api/tickets/submit -H "X-API-Key: ak-d
 
 ### 剧本 4：运营指标——上线效果可量化
 
-运营指标 API 从工单台账/审批决策/人工池/审计日志聚合（运营侧接口，不走客户鉴权）：
+运营指标 API 从工单台账/审批决策/人工池/审计日志聚合（运营侧接口，需 `X-Operator-Key`，角色至少 `VIEWER`）：
 
 ```bash
 GET /api/metrics/summary                 # 全量汇总
@@ -203,7 +228,7 @@ GET /api/metrics/tickets?from=&to=       # 时间窗口报表(from/to 为 ISO-86
 复现：全新数据目录起服，以客户A 的 Key 提交 5 条工单——3 条咨询（自动结单）、1 条安全组 443（免审批直执结单）、1 条重启（审批通过后结单，approve 比提交晚了约半分钟，拉高了均值 MTTR）：
 
 ```bash
-curl.exe -s http://localhost:8080/api/metrics/summary
+curl.exe -s -H "X-Operator-Key: op-demo-viewer" http://localhost:8080/api/metrics/summary
 ```
 
 ```json
@@ -229,7 +254,7 @@ curl.exe -s http://localhost:8080/api/metrics/summary
 手工复核：5 单全部结单；4 单全程无人介入（3 咨询 + 1 免审批直执）→ 自动化 4/5=80%；仅重启单走审批 → 20%；无转人工 → 0%；5 次异步质检全 PASS；MTTR 中位数 0.1s（自动闭环即时结单），均值被审批等待时间拉高到 7.5s。
 
 ```bash
-curl.exe -s "http://localhost:8080/api/metrics/tickets?from=2026-11-03T00:00:00Z"
+curl.exe -s -H "X-Operator-Key: op-demo-viewer" "http://localhost:8080/api/metrics/tickets?from=2026-11-03T00:00:00Z"
 ```
 
 ```json
@@ -283,7 +308,7 @@ curl.exe -s -X POST http://localhost:8080/api/tickets/submit -H "X-API-Key: ak-d
 人工池（运营接口）已出现该单，`reason` 即超时口径：
 
 ```bash
-curl.exe -s "http://localhost:8080/api/human-tickets?status=WAITING"
+curl.exe -s -H "X-Operator-Key: op-demo-agent" "http://localhost:8080/api/human-tickets?status=WAITING"
 ```
 
 ```json
@@ -296,6 +321,7 @@ curl.exe -s "http://localhost:8080/api/human-tickets?status=WAITING"
                       "detail":  "原始诉求:ECS 服务器 i-abc123 连不上了,请帮我重启实例恢复",
                       "status":  "WAITING",
                       "owner":  "",
+                      "resolvedBy":  null,
                       "createdAt":  "2026-11-04T01:26:02.893124Z",
                       "updatedAt":  "2026-11-04T01:26:02.893124Z"
                   }
@@ -306,7 +332,7 @@ curl.exe -s "http://localhost:8080/api/human-tickets?status=WAITING"
 指标接口同步反映（阶段 3 新增 `byPriority` 与 `sla`，SLA 达成率 = (总量 - 超时留痕) ÷ 总量）：
 
 ```bash
-curl.exe -s http://localhost:8080/api/metrics/summary
+curl.exe -s -H "X-Operator-Key: op-demo-viewer" http://localhost:8080/api/metrics/summary
 ```
 
 ```json
@@ -569,6 +595,36 @@ schema 管理已切 Flyway（见下节）；mysql profile 因基线为 H2 方言
 
 CI（`.github/workflows/ci.yml`）：push / PR 到 main 自动跑全量 `mvn test`（temurin 21 + Maven 缓存）。测试全部离线自洽（H2 内存库 + dummy key），CI 无需配置任何密钥。
 
+## 架构规则门禁（D6）
+
+分层约定如果只写在文档里，迟早会漂移。`demo/check-arch.ps1` 把包级/模块级依赖规则做成一条可执行、可失败的检查：**零第三方依赖**（本机离线 `.m2` 无 ArchUnit，不为此新增依赖），扫描 `src/main/java` 的 `package` / `import`，退出码 `0=绿 / 1=红 / 2=环境错误`。
+
+```bash
+# Windows
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File demo/check-arch.ps1
+# 跨平台（GitHub Actions ubuntu runner 自带 pwsh）
+pwsh -NoProfile -File demo/check-arch.ps1
+```
+
+规则集（`demo/check-arch.ps1` 顶部集中定义）：
+
+| 规则 | 约束 |
+|---|---|
+| R1 | Controller 不得直接 import `*repo*`（必须经 service） |
+| R2 | `repo` 包不得反向依赖 service/api/orchestration/agent/web/capability/router |
+| R3 | `agent` 包不得直接依赖 repo/service/api/web（只能经 tool/action） |
+| R4 | `offline` 桩不得被业务包 import |
+| R5 | `src/main` 不得 import `com.dolphin.test` |
+| R6 | `infra` 不得依赖 service/api/orchestration |
+| R7 | `@Entity` 必须落在 `*repo*` 包 |
+| R8 | `@RestController` 必须以 `Controller` 结尾且不在 service/repo 包 |
+| R9 | 模块级依赖不得出现**新增**环 |
+| R10 | 配置类必须以 `Config` / `Properties` 结尾 |
+
+**基线策略**：存量例外显式登记（当前 3 条 Controller→repo import、2 个 repo 包外的 `@Entity`、13 条既有循环边），存量不阻塞、**新增即红**。验证方式：临时注入一个 Controller 直连 repo 或一对新循环包，脚本退出码变为 1 并打印 `文件:行` 与规则号；撤销后恢复 0。
+
+> CI 接入：在 `.github/workflows/ci.yml` 的 `mvn test` 之后追加 `pwsh -NoProfile -File demo/check-arch.ps1` 即可；本仓库当前 CI 尚未包含该步骤。
+
 ## P1 功能补全（告警闭环 / RAG 拼接 / 异步质检 / 人工池）
 
 ### 告警自动诊断闭环（M2）
@@ -601,12 +657,13 @@ curl -X POST http://localhost:8080/api/alert/webhook -H "Content-Type: applicati
 `escalateHuman` 节点（执行验证失败 / 建议不可信 / 高危超范围）不再返回占位文案，而是落队 `HumanTicketPool` 并在回复中给出升级原因：
 
 ```bash
-GET  /api/human-tickets?status=WAITING      # 待办列表(新→旧)
-POST /api/human-tickets/{ticketId}/claim    # 认领 {"owner":"专员A"} → CLAIMED
+# 运营侧接口需 X-Operator-Key;认领人/完结人取自该身份,请求体 owner 已忽略
+GET  /api/human-tickets?status=WAITING      # 待办列表(新→旧),需 HUMAN_LIST
+POST /api/human-tickets/{ticketId}/claim    # 认领 {} → CLAIMED,需 HUMAN_CLAIM
 POST /api/human-tickets/{ticketId}/resolve  # 完结 {"note":"已恢复"} → RESOLVED 且工单转 CLOSED
 ```
 
-非法状态迁移（未认领直接完结、重复认领）返回 409；任务不存在返回 404。人工任务已落库（表 `human_task`，P0），重启不丢；TODO: 与真实人工系统对接。
+非法状态迁移（未认领直接完结、重复认领）返回 409；任务不存在返回 404；非本人认领的任务由他人完结返回 403（ADMIN 可代完结）。人工任务已落库（表 `human_task`，P0），重启不丢；TODO: 与真实人工系统对接。
 
 ## 双入口：REST API 与聊天入口（Chat Intent Router）
 

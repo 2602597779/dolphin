@@ -1,5 +1,7 @@
 package com.dolphin.metrics;
 
+import com.dolphin.identity.Permission;
+import com.dolphin.identity.RequirePermission;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,6 +21,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/metrics")
+@RequirePermission(Permission.METRICS_READ)
 public class MetricsController {
 
     private final MetricsService metricsService;

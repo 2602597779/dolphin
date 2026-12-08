@@ -1,5 +1,6 @@
 package com.dolphin.ticket.service;
 
+import com.dolphin.identity.Principal;
 import com.dolphin.ticket.action.ActionProposal;
 import com.dolphin.ticket.repo.ApprovalDecisionEntity;
 import com.dolphin.ticket.repo.ApprovalDecisionRepository;
@@ -56,16 +57,31 @@ public class ApprovalService {
     /** 记录某工单的人工审批决策(审批人/理由为空时以"未署名"兜底留痕),按工单号 upsert */
     @Transactional
     public void recordDecision(String ticketId, boolean approved, String approver, String reason) {
+        recordDecision(ticketId, approved, approver, null, reason);
+    }
+
+    /** 记录带安全主体的审批决策:审批人身份与角色来自认证上下文,不信任请求体 */
+    @Transactional
+    public void recordDecision(String ticketId, boolean approved, Principal principal, String reason) {
+        String approver = principal == null ? null : principal.displayName();
+        String role = principal == null || principal.role() == null ? null : principal.role().name();
+        recordDecision(ticketId, approved, approver, role, reason);
+    }
+
+    private void recordDecision(String ticketId, boolean approved, String approver,
+                                String approverRole, String reason) {
         String who = (approver == null || approver.isBlank()) ? "未署名" : approver;
         ApprovalDecisionEntity entity = repository.findByTicketId(ticketId)
                 .orElseGet(() -> new ApprovalDecisionEntity(ticketId, approved, who, Instant.now(), reason, null));
         entity.setApproved(approved);
         entity.setApprover(who);
+        entity.setApproverRole(approverRole);
         entity.setDecidedAt(Instant.now());
         entity.setReason(reason);
         entity.setToken(null); // 新决策覆盖旧决策:旧令牌随之作废
         repository.save(entity);
-        log.info("[approval] 决策留痕 ticketId={} approved={} approver={} reason={}", ticketId, approved, who, reason);
+        log.info("[approval] 决策留痕 ticketId={} approved={} approver={} role={} reason={}",
+                ticketId, approved, who, approverRole, reason);
     }
 
     /**

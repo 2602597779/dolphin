@@ -1,6 +1,7 @@
 package com.dolphin.ticket.infra.audit;
 
 import com.dolphin.cloud.CloudApiProperties;
+import com.dolphin.identity.Principal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -36,8 +37,20 @@ public class AuditLogger {
      * @param paramsSummary 参数摘要(严禁包含密钥等敏感信息)
      */
     public void log(String ticketId, String action, String paramsSummary) {
-        log.info("[AUDIT] provider={} ticketId={} action={} params={}",
-                cloudProperties.getProvider(), ticketId, action, paramsSummary);
-        auditLogRepository.save(new AuditLogEntity(ticketId, action, paramsSummary, Instant.now()));
+        log(ticketId, action, paramsSummary, null);
+    }
+
+    /**
+     * 记录一次带操作人的审计留痕。
+     *
+     * @param principal 操作人;null 表示系统内部动作(SYSTEM)
+     */
+    public void log(String ticketId, String action, String paramsSummary, Principal principal) {
+        String actor = principal == null ? "system" : principal.id();
+        String actorType = principal == null ? "SYSTEM" : principal.type().name();
+        log.info("[AUDIT] provider={} ticketId={} action={} actor={} params={}",
+                cloudProperties.getProvider(), ticketId, action, actor, paramsSummary);
+        auditLogRepository.save(new AuditLogEntity(ticketId, action, paramsSummary,
+                actor, actorType, Instant.now()));
     }
 }

@@ -37,13 +37,28 @@ public class AuditLogEntity {
     @Column(name = "at", nullable = false)
     private Instant at;
 
+    /** 操作人标识:客户为租户号,运营为 app_user.id,系统为 system */
+    @Column(name = "actor", length = 64)
+    private String actor;
+
+    /** 操作人类型:CUSTOMER / OPERATOR / SYSTEM */
+    @Column(name = "actor_type", length = 16)
+    private String actorType;
+
     protected AuditLogEntity() {
     }
 
     public AuditLogEntity(String sessionId, String action, String detail, Instant at) {
+        this(sessionId, action, detail, "system", "SYSTEM", at);
+    }
+
+    public AuditLogEntity(String sessionId, String action, String detail,
+                          String actor, String actorType, Instant at) {
         this.sessionId = sessionId;
         this.action = action;
         this.detail = detail;
+        this.actor = actor;
+        this.actorType = actorType;
         this.at = at;
     }
 
@@ -65,5 +80,13 @@ public class AuditLogEntity {
 
     public Instant getAt() {
         return at;
+    }
+
+    public String getActor() {
+        return actor;
+    }
+
+    public String getActorType() {
+        return actorType;
     }
 }

@@ -30,6 +30,10 @@ public class ApprovalDecisionEntity {
     @Column(name = "approver", nullable = false, length = 128)
     private String approver;
 
+    /** 审批人角色快照(客户自审批为 CUSTOMER,运营为 APPROVER/ADMIN;历史数据可空) */
+    @Column(name = "approver_role", length = 32)
+    private String approverRole;
+
     @Column(name = "decided_at", nullable = false)
     private Instant decidedAt;
 
@@ -91,6 +95,14 @@ public class ApprovalDecisionEntity {
 
     public void setApprover(String approver) {
         this.approver = approver;
+    }
+
+    public String getApproverRole() {
+        return approverRole;
+    }
+
+    public void setApproverRole(String approverRole) {
+        this.approverRole = approverRole;
     }
 
     public void setDecidedAt(Instant decidedAt) {

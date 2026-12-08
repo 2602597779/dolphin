@@ -33,6 +33,10 @@ public class HumanTaskEntity {
     @Column(name = "owner", nullable = false, length = 128)
     private String owner;
 
+    /** 完结人(认领人 owner 与完结人可能不同:ADMIN 可代完结) */
+    @Column(name = "resolved_by", length = 64)
+    private String resolvedBy;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -71,6 +75,14 @@ public class HumanTaskEntity {
 
     public String getOwner() {
         return owner;
+    }
+
+    public String getResolvedBy() {
+        return resolvedBy;
+    }
+
+    public void setResolvedBy(String resolvedBy) {
+        this.resolvedBy = resolvedBy;
     }
 
     public Instant getCreatedAt() {

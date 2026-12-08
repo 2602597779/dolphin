@@ -192,12 +192,44 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 
 ---
 
+## 终态计划 D6：架构规则门禁（2026-12-07 完成，待提交）
+
+**目标**：把"分层约定"从文档变成可执行门禁，零第三方依赖（离线 `.m2` 无 ArchUnit），能红能绿。
+
+- [x] `demo/check-arch.ps1`：扫描 `src/main/java` 的 `package`/`import`，实现 R1~R10 十条包级/模块级规则，退出码 `0=绿 / 1=红 / 2=环境错误`
+- [x] 基线策略：存量例外显式登记（3 条 Controller→repo import、2 个 repo 包外 `@Entity`、13 条既有循环边），存量放行、**新增即红**
+- [x] 能红能绿实测：真实仓库 `PASS: 10 rules, 0 violations`（exit 0）；临时注入 Controller 直连 repo → `R1` 红（exit 1）；临时注入一对新循环包 → `R9` 红（exit 1）；撤销后恢复绿
+- [x] README 新增「架构规则门禁（D6）」章节（规则表 + 基线策略 + 运行命令）
+- [ ] CI 接入：`.github/workflows/ci.yml` 在 `mvn test` 后追加 `pwsh -NoProfile -File demo/check-arch.ps1`——**待用户授权**（本会话对 workflow 文件的修改被软阻断，未强行绕过）
+- [ ] commit（msg 建议：`D6:架构规则门禁(零依赖脚本+基线策略+能红能绿)`）——**待用户确认后提交**
+
+---
+
+## RBAC + 组织/审批人模型（2026-12-08 完成，待提交）
+
+**目标**：区分客户/运营两套身份，建立固定角色权限矩阵，审批人/认领人/审计 actor 一律取自安全上下文，不再信任请求体。
+
+- [x] Flyway `V5__rbac.sql`：`support_team` + `app_user`（凭证只存 SHA-256）+ `audit_log.actor/actor_type` + `human_task.resolved_by` + `approval_decision.approver_role`
+- [x] `com.dolphin.identity`：`Principal`/`PrincipalType`/`Role`/`Permission`/`PermissionMatrix`/`RequirePermission`/`AuthorizationInterceptor`/`WebMvcConfig`/`Principals`
+- [x] 认证：`ApiKeyAuthFilter` 同时解析 `X-API-Key`（客户）与 `X-Operator-Key`（运营），写入 `Principal`；`OperatorSeeder` 灌入 admin/approver/agent/viewer 四个演示人员
+- [x] 授权：`@RequirePermission` + 拦截器（401/403）；`AuthorizationService` 资源级校验（客户跨租户 404、人工任务仅本人或 ADMIN 可完结）
+- [x] 接口改造：`TicketController.approve`（客户自审批兼容 + 运营 APPROVER/ADMIN）、`HumanTicketController.list/claim/resolve`、`MetricsController`、`KnowledgeController`
+- [x] 审计：`AuditLogger` 支持 `Principal`，落 `actor/actor_type`；审批决策落 `approver_role`；人工任务落 `resolved_by`
+- [x] 测试：新增 `PermissionMatrixTest`(6) + `AuthorizationInterceptorTest`(5) + `RbacIntegrationTest`(13)；全量 **52 类 / 334 用例 / 0 失败**
+- [x] 架构门禁：D6 `check-arch.ps1` 修正 `@RestControllerAdvice` 误判后 `PASS: 10 rules, 0 violations`
+- [x] 文档/演示：README 新增运营 RBAC 章节与 operator key 示例；`demo/walkthrough.sh` 人工池改用 `X-Operator-Key`
+- [ ] commit（msg 建议：`RBAC:客户/运营双身份+角色权限矩阵+审计actor`）——**待用户确认后提交**
+
+---
+
 ## 当前断点（每次会话结束必须更新）
 
 **最后更新**：2026-11-27（第十一次会话：完成「阶段 5 IM 卡片审批」全部 T5.1~T5.9——平台无关回调入口 `POST /api/im/callback/{platform}` + 钉钉参考实现（自实现 SHA1 验签 + AES-CBC 加解密应答，零第三方 SDK）+ `im_callback_record` 复合主键幂等 + 审批挂起事件通知 + README 剧本 7 + 演示第八幕回调闭环；全量 `mvn -o test` 47 测试类 300 用例 0 失败；commit `a56d92a` 已推 origin/master 与 origin/master:main）
 **最后更新（D5）**：2026-11-27（第十二次会话：完成终态计划 **D5 持久化**——Flyway V3 `session_context` + V4 `ticket_task`；`JdbcSessionStore` / `JdbcTicketTaskQueue` 两套真实实现，`dolphin.cluster.session-store.kind` / `dolphin.cluster.task-queue.kind` 配置切换（默认 `local` + `matchIfMissing=true`，默认行为逐字节不变）；任务表语义 = 投递留痕 + 条件更新抢占 + 终态收口 + 孤儿巡检标 `STUCK`，**不做跨进程重建执行**；新增 `JdbcSessionStoreTest`/`JdbcTicketTaskQueueTest` 2 类 10 用例；jdbc 模式八幕实测（`WT_EXIT=0`、0 超时、双实现 INFO 日志、`session_context` 2 行、`ticket_task` DONE 10 + RUNNING 1）→ `stale-after=1s` 重启复现「巡检发现 1 个滞留任务,已标记 STUCK 留痕(不重建执行)」；全量 `mvn -o test` 49 类 310 用例 0 失败；commit `1688c24`）
+**最后更新（D6）**：2026-12-07（第十三次会话：完成终态计划 **D6 架构规则门禁**——新增 `demo/check-arch.ps1`（零依赖 PowerShell，R1~R10 十条包级/模块级规则 + 基线白名单 + 退出码 0/1/2）；真实仓库 `PASS: 10 rules, 0 violations`，临时注入 Controller→repo 与新循环包均实测退出码 1，撤销后恢复 0；README 新增 D6 章节；工作区改动尚未提交）
+**最后更新（RBAC）**：2026-12-08（第十四次会话：完成 **RBAC + 组织/审批人模型**——Flyway V5 `app_user`/`support_team` + 审计 actor + 人工任务 resolved_by + 审批 approver_role；`com.dolphin.identity` 双身份与固定权限矩阵；`X-Operator-Key` 认证、`@RequirePermission` 拦截器、资源级授权；审批/认领/完结身份取自安全上下文；新增 3 测试类 24 用例，全量 **52 类 334 用例 0 失败**；D6 门禁修正 `@RestControllerAdvice` 误判后 PASS；README/演示脚本已同步；工作区改动尚未提交）
 **已完成**：H0~H3；**阶段 1~3 全部完成**（均已 commit）；**阶段 4 全部完成**（commit `f63a28c`）；**阶段 4.1 O1~O7 全部完成**（commit `c945eb8`）；**阶段 4.2 O8 异步化全部完成**（commit `b2e9e7f`）；**P1 全链路可见化完成**（commit `03cff20`：8 节点 traced 审计 + timeline API + 六幕演示剧本）；**阶段 7 CI + 阶段 8 Flyway 完成**（commit `885279c`：CI run 42183646528 全绿 + 空库迁移/存量库 baseline/幂等启动三路径亲测，详见第二梯队条目）；**阶段 9 面试冲刺基本完成**（T9.2~T9.5：`docs/interview-script.md` 话术稿 + 数据口径表 + 兜底口径入库；`docs/real-model-run.md` 执行指引已建；T9.1 真实模型验证轮待 Key）；**阶段 5 IM 卡片审批完成**（commit `a56d92a`：`com/dolphin/im` 11 类 + Flyway V2 `im_callback_record` + 4 测试类 39 用例 + README 剧本 7 + 演示第八幕；`origin/master`/`origin/main` 已对齐，工作区干净）
-**下一步**：继续执行「推荐终态改造计划（W1 + D5 + D6）」——D1（= 本文件阶段 5）与 **D5 持久化**均已闭环；仅剩 **D6 架构规则门禁**（`demo/check-arch.ps1`，零依赖、能红能绿；本机 `.m2` 无 `com.tngtech` → 离线不可解析 ArchUnit，故用脚本化包级/模块级规则，不新增依赖）。该计划**尚未落盘**为独立文档，新会话开工前先与会话确认剩余工作包先后。阶段 9 仅剩 **T9.1 真实模型验证轮**（拿到 `DOLPHIN_API_KEY` 后按 `docs/real-model-run.md` 执行指引跑六幕剧本并填写记录；无 Key 则维持 T9.4 兜底口径，禁止虚构）；阶段 6 暂缓（2026-11-06 决策，见第二梯队条目）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**下一步**：终态计划 W1 + D5 + D6 已全部闭环；**RBAC + 组织/审批人模型于 2026-12-08 完成**（V5 迁移 + identity 包 + 双身份认证 + 权限矩阵 + 审计 actor；全量 52 类 334 用例 0 失败，详见上方 RBAC 专节；提交待用户确认）。剩余：阶段 9 仅 **T9.1 真实模型验证轮**（拿到 `DOLPHIN_API_KEY` 后按 `docs/real-model-run.md` 执行指引跑六幕剧本并填写记录；无 Key 则维持 T9.4 兜底口径，禁止虚构）；阶段 6 可观测体系收尾（可选，见第二梯队条目）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

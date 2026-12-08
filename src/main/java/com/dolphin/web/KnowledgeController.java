@@ -1,8 +1,13 @@
 package com.dolphin.web;
 
+import com.dolphin.identity.Permission;
+import com.dolphin.identity.Principal;
+import com.dolphin.identity.Principals;
+import com.dolphin.identity.RequirePermission;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.rag.DocIngestService;
 import com.dolphin.ticket.rag.TicketRetriever;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,8 +49,10 @@ public class KnowledgeController {
     }
 
     /** 摄取一篇文档到向量库(切分+Embedding 由 DocIngestService 完成) */
+    @RequirePermission(Permission.KNOWLEDGE_INGEST)
     @PostMapping("/ingest")
-    public ResponseEntity<Map<String, Object>> ingest(@RequestBody IngestRequest request) {
+    public ResponseEntity<Map<String, Object>> ingest(@RequestBody IngestRequest request,
+                                                      HttpServletRequest httpRequest) {
         if (request == null || request.docId() == null || request.docId().isBlank()
                 || request.content() == null || request.content().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "docId 与 content 不能为空"));
@@ -57,11 +64,13 @@ public class KnowledgeController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("error", "摄取失败: " + e.getMessage()));
         }
-        auditLogger.log("-", "knowledge-ingest", "docId=" + request.docId());
+        Principal principal = Principals.from(httpRequest);
+        auditLogger.log("-", "knowledge-ingest", "docId=" + request.docId(), principal);
         return ResponseEntity.ok(Map.of("status", "ok", "docId", request.docId()));
     }
 
     /** 检索调试:查看某句话在向量库中的召回结果 */
+    @RequirePermission(Permission.METRICS_READ)
     @PostMapping("/search")
     public Map<String, Object> search(@RequestBody QueryRequest request) {
         if (request == null || request.query() == null || request.query().isBlank()) {

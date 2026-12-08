@@ -1,5 +1,6 @@
 package com.dolphin.ticket.service;
 
+import com.dolphin.identity.Principal;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.repo.HumanTaskEntity;
 import com.dolphin.ticket.repo.HumanTaskRepository;
@@ -26,7 +27,7 @@ public class HumanTicketPool {
 
     /** 一条人工任务(对外只读 DTO,时间由实体 Instant 序列化为 ISO-8601 字符串) */
     public record HumanTask(String ticketId, String reason, String detail, String status,
-                            String owner, String createdAt, String updatedAt) {
+                            String owner, String resolvedBy, String createdAt, String updatedAt) {
     }
 
     private final HumanTaskRepository repository;
@@ -62,8 +63,21 @@ public class HumanTicketPool {
         return repository.findById(ticketId).map(HumanTicketPool::toDto);
     }
 
-    /** 认领:WAITING → CLAIMED */
+    /** 认领:WAITING → CLAIMED(兼容旧调用:owner 由调用方给出) */
     public Optional<HumanTask> claim(String ticketId, String owner) {
+        return claim(ticketId, owner, null);
+    }
+
+    /** 认领:owner 来自安全主体,不信任请求体 */
+    public Optional<HumanTask> claim(String ticketId, Principal principal) {
+        String owner = principal == null || principal.isSystem()
+                ? "anonymous"
+                : (principal.displayName() == null || principal.displayName().isBlank()
+                        ? principal.id() : principal.displayName());
+        return claim(ticketId, owner, principal);
+    }
+
+    private Optional<HumanTask> claim(String ticketId, String owner, Principal principal) {
         return repository.findById(ticketId)
                 .filter(e -> STATUS_WAITING.equals(e.getStatus()))
                 .map(e -> {
@@ -71,17 +85,31 @@ public class HumanTicketPool {
                     e.setOwner(owner == null || owner.isBlank() ? "anonymous" : owner);
                     e.setUpdatedAt(Instant.now());
                     repository.save(e);
-                    auditLogger.log(ticketId, "human-pool", "认领 owner=" + e.getOwner());
+                    if (principal == null) {
+                        auditLogger.log(ticketId, "human-pool", "认领 owner=" + e.getOwner());
+                    } else {
+                        auditLogger.log(ticketId, "human-pool", "认领 owner=" + e.getOwner(), principal);
+                    }
                     return toDto(e);
                 });
     }
 
-    /** 完结:CLAIMED → RESOLVED,工单状态转 CLOSED,并把人工答复补进对话线程(阶段4优化 O2) */
+    /** 完结:CLAIMED → RESOLVED,工单状态转 CLOSED(兼容旧调用) */
     public Optional<HumanTask> resolve(String ticketId, String note) {
+        return resolve(ticketId, note, null);
+    }
+
+    /** 完结:完结人来自安全主体,落 resolved_by 与审计 actor */
+    public Optional<HumanTask> resolve(String ticketId, Principal principal, String note) {
+        return resolve(ticketId, note, principal);
+    }
+
+    private Optional<HumanTask> resolve(String ticketId, String note, Principal principal) {
         return repository.findById(ticketId)
                 .filter(e -> STATUS_CLAIMED.equals(e.getStatus()))
                 .map(e -> {
                     e.setStatus(STATUS_RESOLVED);
+                    e.setResolvedBy(principal == null ? null : principal.id());
                     e.setUpdatedAt(Instant.now());
                     repository.save(e);
                     ticketService.updateStatus(ticketId, TicketService.STATUS_CLOSED);
@@ -90,13 +118,18 @@ public class HumanTicketPool {
                     conversationService.appendAgent(ticketId, note == null || note.isBlank()
                             ? "人工处理完成,工单已结单"
                             : "人工处理完成: " + note);
-                    auditLogger.log(ticketId, "human-pool", "完结 note=" + (note == null ? "" : note));
+                    if (principal == null) {
+                        auditLogger.log(ticketId, "human-pool", "完结 note=" + (note == null ? "" : note));
+                    } else {
+                        auditLogger.log(ticketId, "human-pool",
+                                "完结 note=" + (note == null ? "" : note), principal);
+                    }
                     return toDto(e);
                 });
     }
 
     private static HumanTask toDto(HumanTaskEntity e) {
         return new HumanTask(e.getTicketId(), e.getReason(), e.getDetail(), e.getStatus(),
-                e.getOwner(), e.getCreatedAt().toString(), e.getUpdatedAt().toString());
+                e.getOwner(), e.getResolvedBy(), e.getCreatedAt().toString(), e.getUpdatedAt().toString());
     }
 }

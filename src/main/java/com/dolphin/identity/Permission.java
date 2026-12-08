@@ -1,0 +1,28 @@
+package com.dolphin.identity;
+
+/**
+ * 可授权动作。角色到权限的映射见 {@link PermissionMatrix}。
+ *
+ * <p>资源级归属(这张单是不是你的、这个任务是不是你认领的)不在这里表达,
+ * 由 {@code com.dolphin.ticket.auth.AuthorizationService} 显式校验。
+ */
+public enum Permission {
+    /** 查看任意租户工单(运营) */
+    TICKET_READ_ANY,
+    /** 审批任意工单的待执行动作(运营) */
+    TICKET_APPROVE,
+    /** 审批自己租户的工单(客户) */
+    TICKET_APPROVE_OWN,
+    /** 查看人工池 */
+    HUMAN_LIST,
+    /** 认领人工任务 */
+    HUMAN_CLAIM,
+    /** 完结本人认领的人工任务 */
+    HUMAN_RESOLVE_OWN,
+    /** 查看运营指标 */
+    METRICS_READ,
+    /** 知识库摄取 */
+    KNOWLEDGE_INGEST,
+    /** 用户/角色管理(预留) */
+    USER_MANAGE
+}

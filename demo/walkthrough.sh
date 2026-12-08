@@ -6,6 +6,7 @@
 #   终端一: mvn spring-boot:run -Dspring-boot.run.profiles=offline
 #   终端二: bash demo/walkthrough.sh
 #   可选环境变量: BASE_URL(默认 http://localhost:8080)、API_KEY(默认客户A演示 Key)
+#                 OPERATOR_KEY(默认坐席演示 Key op-demo-agent,人工池/指标/知识库用)
 #                 IM_TOKEN / IM_AES_KEY / IM_RECEIVE_ID(第八幕回调验签凭证,需与应用侧启动参数一致)
 #
 # 前六幕统一套路:提交 → 轮询状态 → 打印 GET /api/tickets/{id}/timeline,
@@ -18,6 +19,9 @@ set -uo pipefail
 BASE_URL=${BASE_URL:-http://localhost:8080}
 API_KEY=${API_KEY:-ak-demo-cust-001}
 AUTH="X-API-Key: $API_KEY"
+# 运营侧接口(人工池/指标/知识库)走运营人员 key,与客户 key 分离
+OPERATOR_KEY=${OPERATOR_KEY:-op-demo-agent}
+OP_AUTH="X-Operator-Key: $OPERATOR_KEY"
 JSON="Content-Type: application/json"
 TIMEOUT_SECONDS=${TIMEOUT_SECONDS:-60}
 
@@ -155,12 +159,12 @@ show_timeline "$TID4"
 # ----------------------------------------------------------------------------
 say "第五幕 人工池:认领并完结第三幕的转人工工单"
 info "WAITING 列表:"
-curl -s "$BASE_URL/api/human-tickets?status=WAITING" -H "$AUTH" | { command -v python3 > /dev/null 2>&1 && python3 -m json.tool || cat; }
-info "claim $TID3"
-printf '%s' '{"owner":"demo-agent"}' | curl -s -X POST "$BASE_URL/api/human-tickets/$TID3/claim" -H "$AUTH" -H "$JSON" \
+curl -s "$BASE_URL/api/human-tickets?status=WAITING" -H "$OP_AUTH" | { command -v python3 > /dev/null 2>&1 && python3 -m json.tool || cat; }
+info "claim $TID3(认领人取自 X-Operator-Key,请求体 owner 已忽略)"
+printf '%s' '{}' | curl -s -X POST "$BASE_URL/api/human-tickets/$TID3/claim" -H "$OP_AUTH" -H "$JSON" \
   --data-binary @- | { command -v python3 > /dev/null 2>&1 && python3 -m json.tool || cat; }
 info "resolve $TID3"
-printf '%s' '{"note":"演示:人工恢复实例连接"}' | curl -s -X POST "$BASE_URL/api/human-tickets/$TID3/resolve" -H "$AUTH" -H "$JSON" \
+printf '%s' '{"note":"演示:人工恢复实例连接"}' | curl -s -X POST "$BASE_URL/api/human-tickets/$TID3/resolve" -H "$OP_AUTH" -H "$JSON" \
   --data-binary @- | { command -v python3 > /dev/null 2>&1 && python3 -m json.tool || cat; }
 info "工单 $TID3 当前状态:"
 curl -s -H "$AUTH" "$BASE_URL/api/tickets/$TID3/status" | str_field status

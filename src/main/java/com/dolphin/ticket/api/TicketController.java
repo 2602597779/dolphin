@@ -1,5 +1,9 @@
 package com.dolphin.ticket.api;
 
+import com.dolphin.identity.Permission;
+import com.dolphin.identity.Principal;
+import com.dolphin.identity.Principals;
+import com.dolphin.identity.RequirePermission;
 import com.dolphin.ticket.auth.ApiKeyAuthFilter;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.memory.TicketCheckpointStore;
@@ -198,10 +202,12 @@ public class TicketController {
      * 人工审批:受理即 202。决策落库 → 状态翻转 PROCESSING → 异步 resume 续跑
      * (仅工单归属人可审批)。翻转失败=并发审批已受理,返回 409。
      */
+    @RequirePermission({Permission.TICKET_APPROVE, Permission.TICKET_APPROVE_OWN})
     @PostMapping("/{id}/approve")
     public ResponseEntity<Map<String, Object>> approve(@PathVariable String id,
                                                       @RequestBody ApproveRequest request,
                                                       HttpServletRequest httpRequest) {
+        Principal principal = Principals.from(httpRequest);
         Optional<TicketService.Ticket> ticket = ticketService.getForCustomer(id, currentCustomer(httpRequest));
         if (ticket.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -222,9 +228,16 @@ public class TicketController {
         }
         // 探针结论:approval 节点读不到 checkpoint 更新,决策必须先落 ApprovalService 再 resume;
         // 批准令牌由 approval 节点在 resume 链路中签发(绑定图状态里的权威待执行动作),此处只记录决策留痕
-        approvalService.recordDecision(id, approved,
-                request == null ? null : request.approver(),
-                request == null ? null : request.reason());
+        String reason = request == null ? null : request.reason();
+        // 审批人身份来自安全上下文;仅 SYSTEM 内部直调(单测/内部渠道)兼容旧请求体 approver
+        if (principal.isSystem() && request != null
+                && request.approver() != null && !request.approver().isBlank()) {
+            approvalService.recordDecision(id, approved, request.approver(), reason);
+        } else {
+            approvalService.recordDecision(id, approved, principal, reason);
+        }
+        auditLogger.log(id, "approval-decision",
+                "approved=" + approved + " reason=" + (reason == null ? "" : reason), principal);
         if (!graphRunner.enqueueApprovalResume(id, approved)) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("error", "系统繁忙,受理队列已满,工单已转人工跟进: " + id));
