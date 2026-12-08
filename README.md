@@ -77,6 +77,46 @@ curl.exe -s -X POST http://localhost:8080/api/tickets/{id}/approve \
 
 > 注：以下剧本的响应样例录制于 O8 异步化之前（当时 submit 同步返回终稿）。当前 submit/approve/reply 均为**受理即 202**（图执行异步进行），响应体形如 `{"ticketId":"...","status":"PROCESSING","accepted":true,"poll":"/api/tickets/{id}/status","events":"/api/tickets/{id}/events"}`；客户端轮询 `GET /{id}/status` 至 `done=true`，或订阅 `GET /{id}/events`(SSE) 获取终稿。工单终态、时间线与审计行为与样例一致。
 
+### 工单域模型（V6）
+
+工单不再只有 `rawMessage + status`，已补齐可支撑分类、指派、满意度与报表的字段：
+
+| 字段 | 说明 |
+|---|---|
+| `title` | 标题；创建时为空则按原文截断派生 |
+| `category` / `subcategory` | 分诊落库：`category=type`(故障/咨询)，`subcategory=product`(产品线) |
+| `tags` | 标签，创建时可带，`PUT /{id}/tags` 覆盖 |
+| `channel` | 来源：`API` / `CHAT` / `IM` / `ALERT` |
+| `assignee` / `teamId` | 处理人/团队；人工池认领自动指派，`POST /{id}/assign` 显式指派 |
+| `resolutionCode` | 解决码：自动结单 `AUTO`，人工结单 `HUMAN_RESOLVED` |
+| `reopenCount` | 重开次数（CLOSED → 非 CLOSED 时 +1） |
+| `csatScore` | 客户满意度 1~5，仅结单后可评 |
+| `ticket_attachment` | 附件元数据（文件名/大小/URL，不接对象存储） |
+
+```bash
+# 提交时带标题/标签
+curl.exe -s -X POST http://localhost:8080/api/tickets/submit -H "X-API-Key: ak-demo-cust-001" \
+  -H "Content-Type: application/json" \
+  --data-binary "{\"message\":\"ECS 连不上\",\"title\":\"ECS 连接故障\",\"tags\":[\"ecs\",\"network\"]}"
+
+# 运营指派(AGENT/ADMIN)
+curl.exe -s -X POST http://localhost:8080/api/tickets/{id}/assign \
+  -H "X-Operator-Key: op-demo-agent" -H "Content-Type: application/json" \
+  --data-binary "{\"assignee\":\"客服坐席\",\"teamId\":\"team-ops\"}"
+
+# 客户结单后评价
+curl.exe -s -X POST http://localhost:8080/api/tickets/{id}/csat -H "X-API-Key: ak-demo-cust-001" \
+  -H "Content-Type: application/json" --data-binary "{\"score\":5}"
+
+# 附件登记/查询(租户隔离)
+curl.exe -s -X POST http://localhost:8080/api/tickets/{id}/attachments -H "X-API-Key: ak-demo-cust-001" \
+  -H "Content-Type: application/json" \
+  --data-binary "{\"filename\":\"error.log\",\"sizeBytes\":1024,\"url\":\"https://files.example/error.log\"}"
+curl.exe -s http://localhost:8080/api/tickets/{id}/attachments -H "X-API-Key: ak-demo-cust-001"
+```
+
+指标 `GET /api/metrics/summary` 新增 `csat`：样本量、平均分（1~5）、结单工单参评率。
+
 ### 剧本 1：咨询 → 知识问答 → 直接结单
 
 请求（`body1.json`）：

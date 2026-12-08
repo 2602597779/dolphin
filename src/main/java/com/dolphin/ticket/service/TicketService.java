@@ -9,8 +9,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * 工单台账服务(P0 起持久化:H2 文件默认 / mysql profile 可切)。
@@ -44,7 +46,16 @@ public class TicketService {
      * @param status      当前状态
      * @param customerId  归属客户(null = 内部渠道:告警自动开单/历史数据)
      */
-    public record Ticket(String id, String rawMessage, String status, String customerId) {
+    public record Ticket(String id, String rawMessage, String status, String customerId,
+                         String title, String category, String subcategory, List<String> tags,
+                         String channel, String assignee, String teamId, String resolutionCode,
+                         int reopenCount, Integer csatScore) {
+
+        /** 兼容旧调用(测试/内部):只关心四要素时其余字段取默认值 */
+        public Ticket(String id, String rawMessage, String status, String customerId) {
+            this(id, rawMessage, status, customerId, null, null, null, List.of(),
+                    null, null, null, null, 0, null);
+        }
     }
 
     private final TicketRepository repository;
@@ -70,9 +81,22 @@ public class TicketService {
 
     /** 创建工单并绑定归属客户,返回生成的工单号 */
     public String create(String rawMessage, String customerId) {
+        return create(rawMessage, customerId, "API", null, List.of());
+    }
+
+    /**
+     * 创建工单(完整入口):渠道/标题/标签随受理落库。
+     * 标题为空时按原始文本截断派生,保证列表/看板有可读标题。
+     */
+    public String create(String rawMessage, String customerId, String channel,
+                         String title, List<String> tags) {
         String id = idGenerator.next();
         Instant now = Instant.now();
-        repository.save(new TicketEntity(id, rawMessage, STATUS_NEW, customerId, now, now));
+        TicketEntity entity = new TicketEntity(id, rawMessage, STATUS_NEW, customerId, now, now);
+        entity.setTitle(title == null || title.isBlank() ? deriveTitle(rawMessage) : title.trim());
+        entity.setChannel(channel == null || channel.isBlank() ? "API" : channel.trim());
+        entity.setTags(joinTags(tags));
+        repository.save(entity);
         return id;
     }
 
@@ -117,6 +141,55 @@ public class TicketService {
         });
     }
 
+    /** 分诊分类落库:category=type(故障/咨询),subcategory=product(产品线) */
+    public void updateClassification(String id, String category, String subcategory) {
+        repository.findById(id).ifPresent(e -> {
+            e.setCategory(blankToNull(category));
+            e.setSubcategory(blankToNull(subcategory));
+            e.setUpdatedAt(Instant.now());
+            repository.save(e);
+        });
+    }
+
+    /** 指派处理人/团队(teamId 为 null 时保留原团队) */
+    public void assign(String id, String assignee, String teamId) {
+        repository.findById(id).ifPresent(e -> {
+            e.setAssignee(blankToNull(assignee));
+            if (teamId != null) {
+                e.setTeamId(blankToNull(teamId));
+            }
+            e.setUpdatedAt(Instant.now());
+            repository.save(e);
+        });
+    }
+
+    /** 覆盖工单标签(去重、去空、逗号分隔落库) */
+    public void updateTags(String id, List<String> tags) {
+        repository.findById(id).ifPresent(e -> {
+            e.setTags(joinTags(tags));
+            e.setUpdatedAt(Instant.now());
+            repository.save(e);
+        });
+    }
+
+    /** 客户满意度评价(1~5,调用方负责校验范围与结单状态) */
+    public void recordCsat(String id, int score) {
+        repository.findById(id).ifPresent(e -> {
+            e.setCsatScore(score);
+            e.setUpdatedAt(Instant.now());
+            repository.save(e);
+        });
+    }
+
+    /** 人工结单前写入解决码(自动结单由 updateStatus 兜底写 AUTO) */
+    public void setResolutionCode(String id, String code) {
+        repository.findById(id).ifPresent(e -> {
+            e.setResolutionCode(blankToNull(code));
+            e.setUpdatedAt(Instant.now());
+            repository.save(e);
+        });
+    }
+
     /**
      * 条件状态流转(阶段 O8 受理闸门):仅当工单当前状态等于 {@code expected} 时才落到 {@code target}。
      *
@@ -132,13 +205,21 @@ public class TicketService {
     /** 更新工单状态(工单不存在时静默忽略);结单落 closed_at 戳,重开清空(再次结单重新计时) */
     public void updateStatus(String id, String status) {
         repository.findById(id).ifPresent(e -> {
+            boolean reopening = STATUS_CLOSED.equals(e.getStatus()) && !STATUS_CLOSED.equals(status);
             e.setStatus(status);
             Instant now = Instant.now();
             e.setUpdatedAt(now);
+            if (reopening) {
+                e.setReopenCount((e.getReopenCount() == null ? 0 : e.getReopenCount()) + 1);
+            }
             if (STATUS_CLOSED.equals(status)) {
                 // 首次结单时间戳为 MTTR 统计口径;重复置 CLOSED 保持首戳不变
                 if (e.getClosedAt() == null) {
                     e.setClosedAt(now);
+                }
+                // 未显式写解决码时按自动结单兜底;人工结单会先 setResolutionCode 覆盖
+                if (e.getResolutionCode() == null) {
+                    e.setResolutionCode("AUTO");
                 }
             } else if (e.getClosedAt() != null) {
                 // 重开(如质检驳回转 ESCALATED/人工重处理):清空结单时间
@@ -149,6 +230,43 @@ public class TicketService {
     }
 
     private static Ticket toDomain(TicketEntity e) {
-        return new Ticket(e.getId(), e.getRawMessage(), e.getStatus(), e.getCustomerId());
+        return new Ticket(e.getId(), e.getRawMessage(), e.getStatus(), e.getCustomerId(),
+                e.getTitle(), e.getCategory(), e.getSubcategory(), splitTags(e.getTags()),
+                e.getChannel(), e.getAssignee(), e.getTeamId(), e.getResolutionCode(),
+                e.getReopenCount() == null ? 0 : e.getReopenCount(), e.getCsatScore());
+    }
+
+    private static String deriveTitle(String rawMessage) {
+        if (rawMessage == null || rawMessage.isBlank()) {
+            return null;
+        }
+        String oneLine = rawMessage.replaceAll("\\s+", " ").trim();
+        return oneLine.length() <= 60 ? oneLine : oneLine.substring(0, 60) + "...";
+    }
+
+    private static String joinTags(List<String> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return null;
+        }
+        String joined = tags.stream()
+                .filter(tag -> tag != null && !tag.isBlank())
+                .map(String::trim)
+                .distinct()
+                .collect(Collectors.joining(","));
+        return joined.isBlank() ? null : joined;
+    }
+
+    private static List<String> splitTags(String tags) {
+        if (tags == null || tags.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(tags.split(","))
+                .map(String::trim)
+                .filter(tag -> !tag.isEmpty())
+                .toList();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

@@ -21,6 +21,7 @@ public final class PermissionMatrix {
                     Permission.METRICS_READ),
             Role.AGENT, EnumSet.of(
                     Permission.TICKET_READ_ANY,
+                    Permission.TICKET_ASSIGN,
                     Permission.HUMAN_LIST,
                     Permission.HUMAN_CLAIM,
                     Permission.HUMAN_RESOLVE_OWN,

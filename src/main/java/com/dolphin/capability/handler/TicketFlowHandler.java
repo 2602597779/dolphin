@@ -92,7 +92,7 @@ public class TicketFlowHandler implements CapabilityHandler {
 
     /** 提交工单:同步受理落库+粘性预置,图投递 TicketGraphRunner 异步执行(与 REST submit 同款语义) */
     private String submitTicket(String message, DialogContext ctx) {
-        String ticketId = ticketService.create(message);
+        String ticketId = ticketService.create(message, null, "CHAT", null, List.of());
         // 对话线程首条消息(对齐 REST 受理语义,顺带闭环缺陷#6:聊天建单写工单线程)
         conversationService.appendUser(ticketId, message);
         ticketService.updateStatus(ticketId, TicketService.STATUS_PROCESSING);

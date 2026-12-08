@@ -100,6 +100,10 @@ public class TicketGraphConfig {
                     String.valueOf(classification.getOrDefault("type", "")), raw);
             classification.put("priority", priority);
             ticketService.updatePriority(ticketId, priority);
+            // 工单域分类落库:category=type(故障/咨询),subcategory=product(产品线)
+            ticketService.updateClassification(ticketId,
+                    String.valueOf(classification.getOrDefault("type", "")),
+                    String.valueOf(classification.getOrDefault("product", "")));
             log.debug("[graph] triage 结果: {} priority={}", classification, priority);
             return Map.of(TicketState.CLASSIFICATION, classification);
         })));

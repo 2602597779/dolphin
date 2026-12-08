@@ -14,8 +14,10 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -71,7 +73,7 @@ class TicketFlowHandlerTest {
 
     @Test
     void submitAcceptsEnqueuesAndPresetsSticky() {
-        when(ticketService.create(anyString())).thenReturn(TICKET_ID);
+        when(ticketService.create(anyString(), isNull(), eq("CHAT"), isNull(), anyList())).thenReturn(TICKET_ID);
         when(graphRunner.enqueueSubmitRound(TICKET_ID, "数据库连不上了")).thenReturn(true);
 
         DialogContext ctx = new DialogContext(SESSION_ID);
@@ -88,7 +90,7 @@ class TicketFlowHandlerTest {
 
     @Test
     void submitEnqueueRejectedClearsStickyAndReportsEscalation() {
-        when(ticketService.create(anyString())).thenReturn(TICKET_ID);
+        when(ticketService.create(anyString(), isNull(), eq("CHAT"), isNull(), anyList())).thenReturn(TICKET_ID);
         when(graphRunner.enqueueSubmitRound(anyString(), anyString())).thenReturn(false);
 
         DialogContext ctx = new DialogContext(SESSION_ID);

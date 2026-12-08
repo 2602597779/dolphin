@@ -13,6 +13,8 @@ public enum Permission {
     TICKET_APPROVE,
     /** 审批自己租户的工单(客户) */
     TICKET_APPROVE_OWN,
+    /** 指派处理人/团队、维护标签(运营) */
+    TICKET_ASSIGN,
     /** 查看人工池 */
     HUMAN_LIST,
     /** 认领人工任务 */

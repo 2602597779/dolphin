@@ -112,6 +112,13 @@ public interface TicketRepository extends JpaRepository<TicketEntity, String> {
     /** SLA 超时工单数(达成率分母 = 工单总量) */
     long countBySlaBreachAtNotNull();
 
+    /** 已提交 CSAT 的工单数(满意度样本量) */
+    long countByCsatScoreIsNotNull();
+
+    /** CSAT 平均分(1~5;无样本返回 null) */
+    @Query("select avg(t.csatScore) from TicketEntity t where t.csatScore is not null")
+    Double averageCsatScore();
+
     /** 优先级分布(未分级老数据按 P3 兜底):priority → 数量 */
     @Query("select coalesce(t.priority, 'P3'), count(t) from TicketEntity t group by coalesce(t.priority, 'P3')")
     List<Object[]> countGroupByPriority();

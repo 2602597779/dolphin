@@ -53,7 +53,11 @@ public class MetricsService {
                           long closedTickets, long automatedClosedTickets, double automationRatePct,
                           long humanEscalatedTickets, double escalationRatePct,
                           long approvalTickets, double approvalRatePct,
-                          Quality quality, Mttr mttr, Sla sla) {
+                          Quality quality, Mttr mttr, Sla sla, Csat csat) {
+    }
+
+    /** 客户满意度:样本量/平均分(1~5)/结单工单参评率 */
+    public record Csat(long sampleSize, double averageScore, double responseRatePct) {
     }
 
     /** SLA 达成情况:达成率 = (总量 - 超时留痕工单) ÷ 总量 */
@@ -96,7 +100,14 @@ public class MetricsService {
                 humanEscalated, pct(humanEscalated, total),
                 approvalTouched, pct(approvalTouched, total),
                 quality(), mttr(ticketRepository.findClosedWithTimestamp(TicketService.STATUS_CLOSED)),
-                new Sla(breached, pct(total - breached, total)));
+                new Sla(breached, pct(total - breached, total)), csat(closed));
+    }
+
+    /** CSAT:平均分为 null 时按 0 返回,不伪造样本 */
+    private Csat csat(long closed) {
+        long sample = ticketRepository.countByCsatScoreIsNotNull();
+        Double average = ticketRepository.averageCsatScore();
+        return new Csat(sample, average == null ? 0.0 : round1(average), pct(sample, closed));
     }
 
     /** 时间窗口报表:from/to 为 ISO-8601;null 时 from 取 epoch、to 取当前时刻 */

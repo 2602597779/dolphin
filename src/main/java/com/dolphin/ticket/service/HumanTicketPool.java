@@ -85,6 +85,8 @@ public class HumanTicketPool {
                     e.setOwner(owner == null || owner.isBlank() ? "anonymous" : owner);
                     e.setUpdatedAt(Instant.now());
                     repository.save(e);
+                    // 工单域:认领即指派处理人,列表/看板可直接看到当前处理人
+                    ticketService.assign(ticketId, e.getOwner(), null);
                     if (principal == null) {
                         auditLogger.log(ticketId, "human-pool", "认领 owner=" + e.getOwner());
                     } else {
@@ -112,6 +114,8 @@ public class HumanTicketPool {
                     e.setResolvedBy(principal == null ? null : principal.id());
                     e.setUpdatedAt(Instant.now());
                     repository.save(e);
+                    // 人工结单解决码先落库,updateStatus 不会再用 AUTO 覆盖
+                    ticketService.setResolutionCode(ticketId, "HUMAN_RESOLVED");
                     ticketService.updateStatus(ticketId, TicketService.STATUS_CLOSED);
                     // 客户线程缺最后一环时,人工完结后客户看到的仍是"已转人工"而不知处理结果;
                     // 这里补一条系统侧答复,线程闭环可回看(重复 resolve 已被状态过滤拦截,不会重复落消息)

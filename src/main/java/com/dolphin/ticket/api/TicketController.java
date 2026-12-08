@@ -25,6 +25,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -58,8 +59,23 @@ public class TicketController {
 
     private static final Logger log = LoggerFactory.getLogger(TicketController.class);
 
-    /** 提交请求体 */
-    public record SubmitRequest(String message) {
+    /** 提交请求体(title/tags 可选;title 为空时按原文截断派生) */
+    public record SubmitRequest(String message, String title, List<String> tags) {
+        public SubmitRequest(String message) {
+            this(message, null, null);
+        }
+    }
+
+    /** 指派请求体(teamId 可选,缺省保留原团队) */
+    public record AssignRequest(String assignee, String teamId) {
+    }
+
+    /** 满意度评价请求体(1~5) */
+    public record CsatRequest(Integer score) {
+    }
+
+    /** 标签覆盖请求体 */
+    public record TagsRequest(List<String> tags) {
     }
 
     /** 追问请求体(多轮对话:基于工单上下文重新评估本轮诉求;requestId 可选,用于入口幂等) */
@@ -117,7 +133,8 @@ public class TicketController {
             return ResponseEntity.badRequest().body(Map.of("error", "message 不能为空"));
         }
         String customerId = currentCustomer(httpRequest);
-        String ticketId = ticketService.create(request.message(), customerId);
+        String ticketId = ticketService.create(request.message(), customerId, "API",
+                request.title(), request.tags());
         // 对话线程首条消息:后续多轮 reply 的上下文来源(阶段4)
         conversationService.appendUser(ticketId, request.message());
         ticketService.updateStatus(ticketId, TicketService.STATUS_PROCESSING);
@@ -133,10 +150,7 @@ public class TicketController {
     @GetMapping("/{id}")
     public ResponseEntity<?> get(@PathVariable String id, HttpServletRequest httpRequest) {
         return ticketService.getForCustomer(id, currentCustomer(httpRequest))
-                .<ResponseEntity<?>>map(t -> ResponseEntity.ok(Map.of(
-                        "ticketId", t.id(),
-                        "rawMessage", t.rawMessage(),
-                        "status", t.status())))
+                .<ResponseEntity<?>>map(t -> ResponseEntity.ok(ticketView(t)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(Map.of("error", "工单不存在: " + id)));
     }
@@ -149,9 +163,7 @@ public class TicketController {
         List<Map<String, Object>> tickets = ticketService
                 .listForCustomer(currentCustomer(httpRequest), status, limit)
                 .stream()
-                .map(t -> Map.<String, Object>of(
-                        "ticketId", t.id(),
-                        "status", t.status()))
+                .map(this::ticketView)
                 .toList();
         return ResponseEntity.ok(Map.of("tickets", tickets, "count", tickets.size()));
     }
@@ -357,6 +369,86 @@ public class TicketController {
                 })
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(Map.of("error", "工单不存在: " + id)));
+    }
+
+    /** 指派处理人/团队(运营:AGENT/ADMIN) */
+    @RequirePermission(Permission.TICKET_ASSIGN)
+    @PostMapping("/{id}/assign")
+    public ResponseEntity<Map<String, Object>> assign(@PathVariable String id,
+                                                      @RequestBody AssignRequest request,
+                                                      HttpServletRequest httpRequest) {
+        if (ticketService.getForCustomer(id, currentCustomer(httpRequest)).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "工单不存在: " + id));
+        }
+        ticketService.assign(id, request == null ? null : request.assignee(),
+                request == null ? null : request.teamId());
+        Principal principal = Principals.from(httpRequest);
+        auditLogger.log(id, "ticket-assign",
+                "assignee=" + (request == null ? "" : request.assignee())
+                        + " team=" + (request == null ? "" : request.teamId()), principal);
+        return ticketService.get(id)
+                .<ResponseEntity<Map<String, Object>>>map(t -> ResponseEntity.ok(ticketView(t)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(Map.of("error", "工单不存在: " + id)));
+    }
+
+    /** 覆盖标签(客户可维护自己的单;运营可维护任意单) */
+    @PutMapping("/{id}/tags")
+    public ResponseEntity<Map<String, Object>> tags(@PathVariable String id,
+                                                    @RequestBody TagsRequest request,
+                                                    HttpServletRequest httpRequest) {
+        if (ticketService.getForCustomer(id, currentCustomer(httpRequest)).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "工单不存在: " + id));
+        }
+        ticketService.updateTags(id, request == null ? null : request.tags());
+        return ticketService.get(id)
+                .<ResponseEntity<Map<String, Object>>>map(t -> ResponseEntity.ok(ticketView(t)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(Map.of("error", "工单不存在: " + id)));
+    }
+
+    /** 客户满意度评价:仅结单工单可评,1~5 分 */
+    @PostMapping("/{id}/csat")
+    public ResponseEntity<Map<String, Object>> csat(@PathVariable String id,
+                                                    @RequestBody CsatRequest request,
+                                                    HttpServletRequest httpRequest) {
+        Optional<TicketService.Ticket> ticket = ticketService.getForCustomer(id, currentCustomer(httpRequest));
+        if (ticket.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("error", "工单不存在: " + id));
+        }
+        if (!TicketService.STATUS_CLOSED.equals(ticket.get().status())) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "仅结单工单可评价: " + ticket.get().status()));
+        }
+        Integer score = request == null ? null : request.score();
+        if (score == null || score < 1 || score > 5) {
+            return ResponseEntity.badRequest().body(Map.of("error", "score 须为 1~5"));
+        }
+        ticketService.recordCsat(id, score);
+        auditLogger.log(id, "csat", "score=" + score, Principals.from(httpRequest));
+        return ResponseEntity.ok(Map.of("ticketId", id, "csatScore", score));
+    }
+
+    /** 工单对外视图:列表与详情共用,字段一次补齐 */
+    private Map<String, Object> ticketView(TicketService.Ticket t) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("ticketId", t.id());
+        view.put("rawMessage", t.rawMessage());
+        view.put("status", t.status());
+        view.put("title", t.title());
+        view.put("category", t.category());
+        view.put("subcategory", t.subcategory());
+        view.put("tags", t.tags());
+        view.put("channel", t.channel());
+        view.put("assignee", t.assignee());
+        view.put("teamId", t.teamId());
+        view.put("resolutionCode", t.resolutionCode());
+        view.put("reopenCount", t.reopenCount());
+        view.put("csatScore", t.csatScore());
+        return view;
     }
 
     /** 从鉴权上下文取当前客户;HTTP 链路由 ApiKeyAuthFilter 写入,直调(单测)为 null=内部渠道 */

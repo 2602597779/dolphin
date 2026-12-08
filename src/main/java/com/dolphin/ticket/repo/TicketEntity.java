@@ -59,6 +59,46 @@ public class TicketEntity {
     @Column(name = "sla_breach_at")
     private Instant slaBreachAt;
 
+    /** 工单标题(创建时可空,空则按原始文本截断派生) */
+    @Column(name = "title", length = 256)
+    private String title;
+
+    /** 分类:分诊 type(故障/咨询/...) */
+    @Column(name = "category", length = 64)
+    private String category;
+
+    /** 子分类:分诊 product(产品线) */
+    @Column(name = "subcategory", length = 64)
+    private String subcategory;
+
+    /** 标签,逗号分隔(演示期简化;生产可拆 ticket_tag 表) */
+    @Column(name = "tags", length = 512)
+    private String tags;
+
+    /** 来源渠道:API / CHAT / IM / ALERT */
+    @Column(name = "channel", length = 32)
+    private String channel;
+
+    /** 当前处理人(运营人员 id 或展示名;null=未指派) */
+    @Column(name = "assignee", length = 64)
+    private String assignee;
+
+    /** 处理团队(如 team-ops;null=未指派) */
+    @Column(name = "team_id", length = 64)
+    private String teamId;
+
+    /** 解决码:自动结单 AUTO / 人工结单 HUMAN_RESOLVED 等 */
+    @Column(name = "resolution_code", length = 64)
+    private String resolutionCode;
+
+    /** 重开次数:CLOSED → 非 CLOSED 时 +1 */
+    @Column(name = "reopen_count")
+    private Integer reopenCount;
+
+    /** 客户满意度 1~5(结单后由客户提交;null=未评价) */
+    @Column(name = "csat_score")
+    private Integer csatScore;
+
     protected TicketEntity() {
     }
 
@@ -81,6 +121,7 @@ public class TicketEntity {
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
         this.closedAt = closedAt;
+        this.reopenCount = 0;
     }
 
     public String getId() {
@@ -137,5 +178,85 @@ public class TicketEntity {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category;
+    }
+
+    public String getSubcategory() {
+        return subcategory;
+    }
+
+    public void setSubcategory(String subcategory) {
+        this.subcategory = subcategory;
+    }
+
+    public String getTags() {
+        return tags;
+    }
+
+    public void setTags(String tags) {
+        this.tags = tags;
+    }
+
+    public String getChannel() {
+        return channel;
+    }
+
+    public void setChannel(String channel) {
+        this.channel = channel;
+    }
+
+    public String getAssignee() {
+        return assignee;
+    }
+
+    public void setAssignee(String assignee) {
+        this.assignee = assignee;
+    }
+
+    public String getTeamId() {
+        return teamId;
+    }
+
+    public void setTeamId(String teamId) {
+        this.teamId = teamId;
+    }
+
+    public String getResolutionCode() {
+        return resolutionCode;
+    }
+
+    public void setResolutionCode(String resolutionCode) {
+        this.resolutionCode = resolutionCode;
+    }
+
+    public Integer getReopenCount() {
+        return reopenCount;
+    }
+
+    public void setReopenCount(Integer reopenCount) {
+        this.reopenCount = reopenCount;
+    }
+
+    public Integer getCsatScore() {
+        return csatScore;
+    }
+
+    public void setCsatScore(Integer csatScore) {
+        this.csatScore = csatScore;
     }
 }
