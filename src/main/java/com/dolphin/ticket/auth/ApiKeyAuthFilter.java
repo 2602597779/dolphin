@@ -107,7 +107,7 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
             return null;
         }
         return appUserService.authenticate(operatorKey)
-                .map(user -> Principal.operator(user.id(), user.displayName(), user.role()))
+                .map(user -> Principal.operator(user.id(), user.displayName(), user.role(), user.teamId()))
                 .orElse(null);
     }
 }

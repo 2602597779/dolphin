@@ -57,9 +57,9 @@ curl.exe -s "http://localhost:8080/api/tickets?limit=20" -H "X-API-Key: ak-demo-
 | 运营人员 | API-Key | 角色 | 能力 |
 |---|---|---|---|
 | 运营管理员 | `op-demo-admin` | `ADMIN` | 全部权限（含代完结人工任务） |
-| 审批专员 | `op-demo-approver` | `APPROVER` | 审批任意工单、看指标/人工池 |
-| 客服坐席 | `op-demo-agent` | `AGENT` | 认领/完结本人人工任务、看指标/人工池 |
-| 只读运营 | `op-demo-viewer` | `VIEWER` | 只读指标/人工池/工单 |
+| 审批专员 | `op-demo-approver` | `APPROVER` | 审批任意工单、审核知识、看指标/人工池 |
+| 客服坐席 | `op-demo-agent` | `AGENT` | 认领/完结本人人工任务、写知识草稿、看指标/人工池 |
+| 只读运营 | `op-demo-viewer` | `VIEWER` | 只读指标/人工池/工单/知识 |
 
 权限矩阵集中在 `com.dolphin.identity.PermissionMatrix`；Web 层用 `@RequirePermission` + `AuthorizationInterceptor` 裁决（未认证 401、角色不足 403）。审批人/认领人/完结人一律取自安全上下文，**请求体里的 `approver` / `owner` 不再采信**；审计落 `actor` / `actor_type`。
 
@@ -704,7 +704,58 @@ curl -X POST http://localhost:8080/api/alert/webhook -H "Content-Type: applicati
 
 ### 咨询问答接入 RAG 检索
 
-`kbAnswer` 节点检索的知识片段（`[来源:docId] 内容`）现拼入 user 消息喂给模型，与 `RagQaHandler` 同约定：召回为空显式标注"知识库暂无召回内容"；提示词要求片段已覆盖的严格按片段作答、未覆盖才用产品知识补充，抑制幻觉。结单结论仍回流向量库，形成检索素材闭环。
+`kbAnswer` 节点检索的知识片段（`[知识#articleId vN 标题] 内容`）拼入 user 消息喂给模型，与 `RagQaHandler` 同约定：召回为空显式标注"知识库暂无召回内容"；提示词要求片段已覆盖的严格按片段作答、未覆盖才用产品知识补充，抑制幻觉。检索按租户 + ACL 过滤，只有已发布版本可召回。
+
+### 知识库生命周期（摄取 → 清洗 → 分块 → 审核 → 向量化 → 检索）
+
+数据库是知识主数据源，向量库只是已发布版本的派生索引。完整链路：
+
+```text
+粘贴/上传(.txt/.md) → 解析 → 清洗(PII/密钥) → 去重 → 标题感知分块
+  → 草稿 → 提交审核 → 发布(向量化+索引) → 检索(租户+ACL) → 归档(删索引)
+```
+
+**摄取（异步任务）**
+
+```bash
+# 粘贴文本/Markdown(需 KNOWLEDGE_INGEST:AGENT/ADMIN)
+POST /api/knowledge/sources/text
+{"title":"ECS 重置密码","content":"# 步骤\n...","visibility":"TENANT","tenantId":"cust-001"}
+# → 202 {"id":"job-...","status":"RUNNING","stage":"RECEIVED",...}
+
+# 上传 .txt/.md(PDF/Word 本期不支持)
+POST /api/knowledge/sources/upload   (multipart: file, title, visibility, tenantId)
+
+GET  /api/knowledge/jobs/{jobId}     # 轮询:stage/progress/error/articleId
+POST /api/knowledge/jobs/{jobId}/retry
+```
+
+流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。清洗做 HTML 去标签、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
+
+**生命周期与权限**
+
+```bash
+GET  /api/knowledge/articles?status=&category=&q=     # KNOWLEDGE_READ
+GET  /api/knowledge/articles/{id}                     # 读者看发布版本,作者/审核人看工作版本
+POST /api/knowledge/articles                          # KNOWLEDGE_INGEST 建草稿
+PUT  /api/knowledge/articles/{id}                     # KNOWLEDGE_INGEST 编辑(生成新版本)
+POST /api/knowledge/articles/{id}/submit              # KNOWLEDGE_INGEST
+POST /api/knowledge/articles/{id}/approve             # KNOWLEDGE_REVIEW 发布
+POST /api/knowledge/articles/{id}/reject              # KNOWLEDGE_REVIEW
+POST /api/knowledge/articles/{id}/archive|restore     # KNOWLEDGE_MANAGE
+PUT  /api/knowledge/articles/{id}/acl                 # KNOWLEDGE_MANAGE
+POST /api/knowledge/articles/{id}/feedback            # KNOWLEDGE_READ
+GET  /api/knowledge/stats                             # 状态分布/有用率/低有用率待复核
+POST /api/knowledge/admin/reindex                     # KNOWLEDGE_MANAGE 全量重建
+```
+
+- **ACL**：`GLOBAL`(全员) / `TENANT`(同租户) / `RESTRICTED`(同租户或内部运营 + 角色/用户/团队命中)；检索先过滤再拼 prompt。
+- **改版**：已发布文章编辑生成新版本，`publishedVersion` 不变，旧版本继续可检索；新版本审核通过后原子切换并删除旧索引。
+- **归档**：立即删除索引，检索不可见。
+- **工单沉淀**：结单结论只生成 `source=TICKET` 草稿，审核通过才发布（`dolphin.knowledge.auto-draft-from-tickets` 可关）。
+- **反馈**：`helpful` + comment，按文章聚合有用率；低有用率进入待复核列表。
+
+> 边界：本期只支持文本/Markdown 粘贴与 .txt/.md 上传，不做 PDF/Word、URL 抓取、混合检索/rerank；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean。
 
 ### 结单后异步质检
 

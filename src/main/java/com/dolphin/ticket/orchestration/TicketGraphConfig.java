@@ -12,7 +12,7 @@ import com.dolphin.ticket.action.ActionExecutor;
 import com.dolphin.ticket.action.ActionProposal;
 import com.dolphin.ticket.action.ActionRegistry;
 import com.dolphin.ticket.infra.audit.AuditLogger;
-import com.dolphin.ticket.rag.DocIngestService;
+import com.dolphin.ticket.knowledge.KnowledgeArticleService;
 import com.dolphin.ticket.rag.TicketRetriever;
 import com.dolphin.ticket.service.ApprovalService;
 import com.dolphin.ticket.service.ConversationService;
@@ -78,7 +78,7 @@ public class TicketGraphConfig {
                                        ApprovalService approvalService,
                                        ActionRegistry actionRegistry,
                                        ActionExecutor actionExecutor,
-                                       DocIngestService docIngestService,
+                                       KnowledgeArticleService knowledgeArticleService,
                                        com.dolphin.ticket.service.HumanTicketPool humanTicketPool,
                                        AuditLogger auditLogger) throws GraphStateException {
 
@@ -112,7 +112,8 @@ public class TicketGraphConfig {
         graph.addNode(NODE_DIAGNOSIS, node_async(traced(NODE_DIAGNOSIS, auditLogger, approvalService, state -> {
             String raw = TicketState.str(state, TicketState.RAW_MESSAGE, "");
             Map<String, Object> classification = TicketState.map(state, TicketState.CLASSIFICATION);
-            List<String> similar = ticketRetriever.retrieve(retrievalQuery(state, raw), 3);
+            List<String> similar = ticketRetriever.retrieve(retrievalQuery(state, raw), 3,
+                    tenantOf(ticketService, state));
             DiagnosisAgent.DiagnosisOutcome outcome =
                     diagnosisAgent.diagnose(raw, classification, String.join("\n", similar),
                             TicketState.str(state, TicketState.CONVERSATION_HISTORY, ""));
@@ -130,7 +131,8 @@ public class TicketGraphConfig {
         graph.addNode(NODE_KB_ANSWER, node_async(traced(NODE_KB_ANSWER, auditLogger, approvalService, state -> {
             String raw = TicketState.str(state, TicketState.RAW_MESSAGE, "");
             Map<String, Object> classification = TicketState.map(state, TicketState.CLASSIFICATION);
-            List<String> similar = ticketRetriever.retrieve(retrievalQuery(state, raw), 3);
+            List<String> similar = ticketRetriever.retrieve(retrievalQuery(state, raw), 3,
+                    tenantOf(ticketService, state));
             String answer = kbAnswerAgent.answer(raw, classification, similar,
                     TicketState.str(state, TicketState.CONVERSATION_HISTORY, ""));
             Map<String, Object> out = new HashMap<>();
@@ -195,12 +197,17 @@ public class TicketGraphConfig {
             // O8:状态不再此处置 CLOSED——先落状态会让轮询端看到 done=true 却读不到终稿;
             // 终态意图经 FINAL_STATUS 传递,由 TicketGraphRunner 在收尾事务中与终稿一起原子提交
             approvalService.clear(ticketId);
-            // 诊断回流:结单结论写入向量库,后续相似工单/告警可语义检索到本次处理经验
-            // (Embedding 不可用时仅告警,不影响结单主流程)
+            // 诊断回流:结单结论只沉淀为知识草稿,人工审核通过后才进检索库;
+            // 失败仅告警,不影响结单主流程
             try {
-                docIngestService.ingest("ticket-" + ticketId, finalReply);
+                String tenantId = tenantOf(ticketService, state);
+                String title = ticketService.get(ticketId)
+                        .map(TicketService.Ticket::title)
+                        .filter(t -> t != null && !t.isBlank())
+                        .orElse("工单 #" + ticketId + " 处理结论");
+                knowledgeArticleService.createDraftFromTicket(ticketId, title, finalReply, tenantId);
             } catch (Exception e) {
-                log.warn("[graph] 结单结论回流向量库失败 ticketId={}: {}", ticketId, e.getMessage());
+                log.warn("[graph] 结单结论沉淀知识草稿失败 ticketId={}: {}", ticketId, e.getMessage());
             }
             // 异步质检由执行器在收尾事务提交后调度(先调度会有 REJECT 重开的 ESCALATED
             // 被收尾 CLOSED 覆盖的竞态)
@@ -400,6 +407,12 @@ public class TicketGraphConfig {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> asMap(Object value) {
         return value instanceof Map ? (Map<String, Object>) value : Map.of();
+    }
+
+    /** 从工单台账取租户,供知识检索按租户过滤(取不到时只召回全局知识) */
+    private static String tenantOf(TicketService ticketService, OverAllState state) {
+        String ticketId = TicketState.str(state, TicketState.TICKET_ID, "");
+        return ticketService.get(ticketId).map(TicketService.Ticket::customerId).orElse(null);
     }
 
     /** 取前 N 字(用于原始文本摘要) */

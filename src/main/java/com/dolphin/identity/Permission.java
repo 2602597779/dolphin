@@ -23,8 +23,14 @@ public enum Permission {
     HUMAN_RESOLVE_OWN,
     /** 查看运营指标 */
     METRICS_READ,
-    /** 知识库摄取 */
+    /** 知识库读取(列表/详情/检索) */
+    KNOWLEDGE_READ,
+    /** 知识库摄取(建草稿/上传/触发流水线) */
     KNOWLEDGE_INGEST,
+    /** 知识审核(提交后的通过/驳回) */
+    KNOWLEDGE_REVIEW,
+    /** 知识治理(归档/恢复/ACL/重建索引/删除) */
+    KNOWLEDGE_MANAGE,
     /** 维护 SLA 策略(时限/暂停开关) */
     SLA_MANAGE,
     /** 用户/角色管理(预留) */

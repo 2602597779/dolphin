@@ -20,7 +20,7 @@ class AuthorizationInterceptorTest {
         }
     }
 
-    @RequirePermission(Permission.KNOWLEDGE_INGEST)
+    @RequirePermission(Permission.KNOWLEDGE_MANAGE)
     static class ClassSecuredController {
         public void summary() {
         }

@@ -11,6 +11,7 @@ public record Principal(
         PrincipalType type,
         Role role,
         String tenantId,
+        String teamId,
         String displayName
 ) {
 
@@ -21,17 +22,21 @@ public record Principal(
     public static final String LEGACY_CUSTOMER_ATTR = "customerId";
 
     public static Principal customer(String tenantId, String displayName) {
-        return new Principal(tenantId, PrincipalType.CUSTOMER, Role.CUSTOMER, tenantId,
+        return new Principal(tenantId, PrincipalType.CUSTOMER, Role.CUSTOMER, tenantId, null,
                 displayName == null || displayName.isBlank() ? tenantId : displayName);
     }
 
     public static Principal operator(String id, String displayName, Role role) {
-        return new Principal(id, PrincipalType.OPERATOR, role, null,
+        return operator(id, displayName, role, null);
+    }
+
+    public static Principal operator(String id, String displayName, Role role, String teamId) {
+        return new Principal(id, PrincipalType.OPERATOR, role, null, teamId,
                 displayName == null || displayName.isBlank() ? id : displayName);
     }
 
     public static Principal system() {
-        return new Principal("system", PrincipalType.SYSTEM, Role.ADMIN, null, "system");
+        return new Principal("system", PrincipalType.SYSTEM, Role.ADMIN, null, null, "system");
     }
 
     public boolean isCustomer() {

@@ -216,12 +216,12 @@ class RbacIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
-    // ---- 知识库:仅 ADMIN ----
+    // ---- 知识库:AGENT 可写草稿,APPROVER 无摄取权限 ----
 
     @Test
-    void agentCannotIngestKnowledgeReturns403() throws Exception {
+    void approverCannotIngestKnowledgeReturns403() throws Exception {
         mockMvc.perform(post("/api/knowledge/ingest")
-                        .header("X-Operator-Key", OperatorSeeder.DEMO_KEY_AGENT)
+                        .header("X-Operator-Key", OperatorSeeder.DEMO_KEY_APPROVER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"docId\":\"d1\",\"content\":\"c1\"}"))
                 .andExpect(status().isForbidden());

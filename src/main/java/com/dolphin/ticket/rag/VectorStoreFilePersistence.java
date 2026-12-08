@@ -14,7 +14,7 @@ import java.nio.file.Path;
  *
  * <p>{@code save(File)} 导出的文件内含已算好的 embedding——重启后 {@code load(File)}
  * 直接恢复,不再调用远端 Embedding API;每次 ingest 后同步落盘,
- * DocIngestService 的 @PreDestroy 兜底再存一次。文件损坏只降级为空库(检索为空),不阻塞应用启动。
+ * KnowledgeIndexer 每次索引/删除后同步落盘。文件损坏只降级为空库(检索为空),不阻塞应用启动。
  */
 @Component
 public class VectorStoreFilePersistence {

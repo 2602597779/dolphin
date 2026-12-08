@@ -129,6 +129,20 @@ Dolphin = 云服务工单多智能体系统（Spring Boot 3.5 + Spring AI 1.0 + 
 
 **完成标准**：同一凭证超窗口返回 429；单租户超日配额返回 429；审计/通知文本看不到完整手机号/邮箱/身份证；过期审计行被清理。✅ 已达成（2026-12-08：新增 4 测试类 11 用例）
 
+### 阶段 3.4：知识库生命周期（摄取/清洗/分块/审核/ACL/索引，约 3 天）
+
+**业务目标**：知识不再"写入即检索"，而是有来源、清洗、分块、版本、审核、权限、反馈的完整治理链路。
+
+任务拆解：
+- [x] T3.23 V9 数据模型：`kb_source_document` / `kb_ingest_job` / `kb_article` / `kb_article_version` / `kb_chunk` / `kb_acl_entry` / `kb_feedback`
+- [x] T3.24 摄取流水线：粘贴文本/Markdown + 上传 .txt/.md；解析→清洗(PII/密钥拦截/HTML 去标签)→租户内 SHA-256 去重→标题感知分块；job 阶段/进度/失败原因/重试
+- [x] T3.25 生命周期：草稿→提交→审核→发布→归档/恢复；版本快照；已发布改稿旧版本继续可检索，新版本发布后原子切换并删旧索引
+- [x] T3.26 ACL：GLOBAL/TENANT/RESTRICTED（角色/用户/团队）；检索先过滤再拼 prompt；客户跨租户 404；权限矩阵扩展 READ/KNOWLEDGE_INGEST/REVIEW/MANAGE
+- [x] T3.27 检索与回流：结构化引用 `[知识#articleId vN 标题]`；工单结单只生成草稿；反馈有用率 + 低有用率待复核；reindex
+- [x] T3.28 测试与文档：Cleaner/Chunker/ACL 单测 + 生命周期/摄取集成测试；README 知识库章节；全量回归 + D6
+
+**完成标准**：草稿不可检索；发布后可检索且带引用；改版期间旧版本可检索、新版本发布后旧索引删除；租户/角色 ACL 生效；工单结单只进草稿；全量测试与 D6 通过。✅ 已达成（2026-12-08：新增 5 测试类 22 用例，全量 394 用例 0 失败；D6 PASS）
+
 ## 第二梯队（有余力再做，不影响主线）
 
 - [x] 阶段 4：工单多轮对话 `POST /api/tickets/{id}/reply`（对话历史进图状态，PENDING 单基于上下文续跑）——业务真实感最大单点
@@ -294,7 +308,8 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（SLA 策略化）**：2026-12-08（第十六次会话：完成 **第一梯队 1：SLA 策略化 + 报表下钻**——Flyway V7 `sla_policy` + 工单暂停计时字段；`SlaPolicyService` 租户→全局→配置三级回退；`/api/sla/policies` 策略维护与 `/api/sla/tickets/{id}/pause|resume` 暂停计时；报表 `groupBy=tenant|agent|category|channel|priority|status` 下钻 + `tickets.csv` 导出；新增 4 测试类 17 用例；D6 门禁 PASS；README/PLAN 已同步；工作区改动尚未提交）
 **最后更新（可观测+容器化）**：2026-12-08（第十六次会话：完成 **第一梯队 2：可观测闭环 + 容器化**——`SlaMonitor` 新增 `dolphin_sla_breach_total`；Prometheus 增加应用抓取 job 与 6 条应用告警；Grafana provisioning + `Dolphin Overview` 面板；多阶段 `Dockerfile` + `.dockerignore` + compose 增加应用/Grafana；README 更新。Docker 实际构建未执行，需本机 Docker）
 **最后更新（限流+合规）**：2026-12-08（第十六次会话：完成 **第一梯队 3：限流 + 合规**——`RateLimitFilter` 凭证级固定窗口 + 租户每日提交配额（429/Retry-After）；`PiiMasker` 审计与通知出站脱敏；`AuditRetentionJob` + V8 索引按保留天数清理；新增 4 测试类 11 用例；README 增加限流与合规章节。第一梯队三项全部完成）
-**下一步**：第一梯队 1~3 全部完成。下一批建议（按面试价值）：① RBAC Phase 2（team 数据范围/登录 JWT/SSO）；② 密钥/PII 字段级加密与审计导出；③ 知识库生命周期与 Prompt/模型治理；④ 真实 MQ/对象存储等外部集成。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）。剩余：阶段 9 仅 **T9.1 真实模型验证轮**（拿到 `DOLPHIN_API_KEY` 后按 `docs/real-model-run.md` 执行指引跑六幕剧本并填写记录；无 Key 则维持 T9.4 兜底口径，禁止虚构）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（知识库生命周期）**：2026-12-08（第十七次会话：完成 **知识库生命周期**——V9 七张表；粘贴/上传摄取流水线（清洗/PII/密钥拦截/去重/标题感知分块/job 重试）；草稿→审核→发布→归档与版本快照；GLOBAL/TENANT/RESTRICTED ACL；发布时向量化、改版原子切换、归档删索引；结构化引用；工单结单只进草稿；反馈/统计/reindex；新增 5 测试类 22 用例，全量 394 用例 0 失败，D6 PASS；README/PLAN 已同步）
+**下一步**：知识库 P1~P3 已完成。剩余建议：① 知识库 P4（PDF/Word Tika、URL 抓取、混合检索/rerank、评测集）；② RBAC Phase 2（team 数据范围/登录 JWT/SSO）；③ 密钥/字段级加密与审计导出；④ 真实 MQ/对象存储。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）。剩余：阶段 9 仅 **T9.1 真实模型验证轮**（拿到 `DOLPHIN_API_KEY` 后按 `docs/real-model-run.md` 执行指引跑六幕剧本并填写记录；无 Key 则维持 T9.4 兜底口径，禁止虚构）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

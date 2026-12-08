@@ -149,6 +149,25 @@ dolphin:
     # 每租户每日提交工单上限(0=不限);防单租户刷爆受理队列
     tenant-daily-quota: ${DOLPHIN_RATE_LIMIT_TENANT_DAILY_QUOTA:500}
 
+  # ---- 知识库摄取与治理(第一梯队 4)-----------------------------------------
+  knowledge:
+    enabled: ${DOLPHIN_KNOWLEDGE_ENABLED:true}
+    # 单篇原文上限/清洗后最小长度/最大 chunk 数(质量门禁,超限明确拒绝)
+    max-content-chars: ${DOLPHIN_KNOWLEDGE_MAX_CONTENT_CHARS:200000}
+    min-content-chars: ${DOLPHIN_KNOWLEDGE_MIN_CONTENT_CHARS:20}
+    max-chunks: ${DOLPHIN_KNOWLEDGE_MAX_CHUNKS:500}
+    # 标题感知分块参数(字符数;约 2 字符/token)
+    chunk-max-chars: ${DOLPHIN_KNOWLEDGE_CHUNK_MAX_CHARS:1200}
+    chunk-overlap-chars: ${DOLPHIN_KNOWLEDGE_CHUNK_OVERLAP_CHARS:150}
+    chunk-min-chars: ${DOLPHIN_KNOWLEDGE_CHUNK_MIN_CHARS:40}
+    # 命中 API Key/Token/密码模式时整篇拒绝
+    block-secrets: ${DOLPHIN_KNOWLEDGE_BLOCK_SECRETS:true}
+    # 工单结单自动沉淀为知识草稿(只进草稿,审核通过才发布)
+    auto-draft-from-tickets: ${DOLPHIN_KNOWLEDGE_AUTO_DRAFT_FROM_TICKETS:true}
+    # 摄取线程池(有界队列;满即拒绝并标记任务失败)
+    pool-size: ${DOLPHIN_KNOWLEDGE_POOL_SIZE:2}
+    queue-capacity: ${DOLPHIN_KNOWLEDGE_QUEUE_CAPACITY:200}
+
   # ---- 审计保留(合规:到期删除,避免无限增长)--------------------------------
   audit:
     # 保留天数;<=0=不清理

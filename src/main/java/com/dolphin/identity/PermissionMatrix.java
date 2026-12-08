@@ -14,23 +14,29 @@ public final class PermissionMatrix {
 
     private static final Map<Role, Set<Permission>> MATRIX = Map.of(
             Role.CUSTOMER, EnumSet.of(
-                    Permission.TICKET_APPROVE_OWN),
+                    Permission.TICKET_APPROVE_OWN,
+                    Permission.KNOWLEDGE_READ),
             Role.VIEWER, EnumSet.of(
                     Permission.TICKET_READ_ANY,
                     Permission.HUMAN_LIST,
-                    Permission.METRICS_READ),
+                    Permission.METRICS_READ,
+                    Permission.KNOWLEDGE_READ),
             Role.AGENT, EnumSet.of(
                     Permission.TICKET_READ_ANY,
                     Permission.TICKET_ASSIGN,
                     Permission.HUMAN_LIST,
                     Permission.HUMAN_CLAIM,
                     Permission.HUMAN_RESOLVE_OWN,
-                    Permission.METRICS_READ),
+                    Permission.METRICS_READ,
+                    Permission.KNOWLEDGE_READ,
+                    Permission.KNOWLEDGE_INGEST),
             Role.APPROVER, EnumSet.of(
                     Permission.TICKET_READ_ANY,
                     Permission.TICKET_APPROVE,
                     Permission.HUMAN_LIST,
-                    Permission.METRICS_READ),
+                    Permission.METRICS_READ,
+                    Permission.KNOWLEDGE_READ,
+                    Permission.KNOWLEDGE_REVIEW),
             Role.ADMIN, EnumSet.allOf(Permission.class)
     );
 
