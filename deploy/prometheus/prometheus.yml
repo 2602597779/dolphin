@@ -1,4 +1,4 @@
-# Prometheus 主配置:抓取 dolphin 内 mock 推理服务的指标
+# Prometheus 主配置:抓取 Dolphin 应用指标(Actuator/Micrometer)与 mock 模型指标。
 global:
   scrape_interval: 5s          # 演示用短周期,生产通常 15s~60s
   evaluation_interval: 5s
@@ -12,7 +12,15 @@ alerting:
         - targets: ["alertmanager:9093"]
 
 scrape_configs:
+  # 应用自身指标:JVM/HTTP/HikariCP + 自定义业务指标
+  # (dolphin_sla_breach_total / dolphin_llm_guard_permits / dolphin_notify_queue_*)
+  - job_name: dolphin
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["dolphin:8080"]
+
+  # 告警仿真层:mock 推理服务的 5xx/429 指标(与 alert-rules 的 Model* 规则对应)
   - job_name: dolphin-mock-model
     metrics_path: /mock/model/metrics
     static_configs:
-      - targets: ["host.docker.internal:8080"]   # 宿主机上的 dolphin 应用
+      - targets: ["dolphin:8080"]

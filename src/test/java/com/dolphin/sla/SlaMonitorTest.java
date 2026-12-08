@@ -8,12 +8,15 @@ import com.dolphin.cloud.CloudApiProperties;
 import com.dolphin.ticket.infra.audit.AuditLogEntity;
 import com.dolphin.ticket.infra.audit.AuditLogRepository;
 import com.dolphin.ticket.infra.audit.AuditLogger;
+import com.dolphin.sla.repo.SlaPolicyEntity;
+import com.dolphin.sla.repo.SlaPolicyRepository;
 import com.dolphin.ticket.repo.HumanTaskRepository;
 import com.dolphin.ticket.repo.TicketEntity;
 import com.dolphin.ticket.repo.TicketRepository;
 import com.dolphin.ticket.service.ConversationService;
 import com.dolphin.ticket.service.HumanTicketPool;
 import com.dolphin.ticket.service.TicketService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,13 +56,17 @@ class SlaMonitorTest {
     private HumanTaskRepository humanTaskRepository;
     @Autowired
     private AuditLogRepository auditLogRepository;
+    @Autowired
+    private SlaPolicyRepository slaPolicyRepository;
 
     private NotifySender notifier;
     private SlaMonitor monitor;
     private HumanTicketPool pool;
     private AuditLogger auditLogger;
     private SlaProperties properties;
+    private SlaPolicyService policyService;
     private SlaBreachGuard breachGuard;
+    private SimpleMeterRegistry meterRegistry;
 
     @BeforeEach
     void setUp() {
@@ -77,8 +84,11 @@ class SlaMonitorTest {
                 "P3", Duration.ofMinutes(5)));
         // 防重守卫默认走 DB 条件更新(与多实例部署同一实现)
         breachGuard = new DbSlaBreachGuard(ticketRepository);
-        monitor = new SlaMonitor(ticketRepository, pool, auditLogger, notifier, properties,
-                breachGuard, Clock.fixed(NOW, ZoneOffset.UTC));
+        policyService = new SlaPolicyService(slaPolicyRepository, properties,
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        meterRegistry = new SimpleMeterRegistry();
+        monitor = new SlaMonitor(ticketRepository, pool, auditLogger, notifier, policyService,
+                breachGuard, meterRegistry, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -153,10 +163,12 @@ class SlaMonitorTest {
         monitor.scan();
         monitor.scan();
 
-        // breach 留痕只落一次,加急只发一次,人工池只有一行
+        // breach 留痕只落一次,加急只发一次,人工池只有一行,业务指标也只计一次
         assertThat(auditRows("sla-breach")).hasSize(1);
         verify(notifier, times(1)).send(startsWith("[SLA加急]"), contains("t5"));
         assertThat(humanTaskRepository.findAll()).hasSize(1);
+        assertThat(meterRegistry.get("dolphin.sla.breach")
+                .tag("level", "RESOLVE").tag("priority", "P1").counter().count()).isEqualTo(1.0);
     }
 
     @Test
@@ -190,14 +202,61 @@ class SlaMonitorTest {
         // 多实例语义:另一个节点已抢占这张超时单的处置权 → 本节点即使扫描到也必须
         // 跳过全部副作用(不入池、不审计、不加急),否则同一超时单会被重复升级刷屏
         ticket("t8", TicketService.STATUS_PENDING_APPROVAL, "P1", NOW.minus(Duration.ofMinutes(5)));
-        SlaMonitor otherNode = new SlaMonitor(ticketRepository, pool, auditLogger, notifier, properties,
-                (id, at) -> false, Clock.fixed(NOW, ZoneOffset.UTC));
+        SlaMonitor otherNode = new SlaMonitor(ticketRepository, pool, auditLogger, notifier,
+                policyService, (id, at) -> false, new SimpleMeterRegistry(),
+                Clock.fixed(NOW, ZoneOffset.UTC));
 
         otherNode.scan();
 
         assertThat(pool.get("t8")).isEmpty();
         assertThat(auditRows("sla-breach")).isEmpty();
         verifyNoInteractions(notifier);
+    }
+
+    @Test
+    void tenantPolicyOverridesConfigFallback() {
+        // 配置兜底 P1 解决时限 60s;租户 cust-001 覆盖为 10 分钟 → 创建 5 分钟的单不超时
+        slaPolicyRepository.save(new SlaPolicyEntity("cust-001", "P1", 10, 10, true, NOW));
+        ticket("t9", TicketService.STATUS_PENDING_APPROVAL, "P1", NOW.minus(Duration.ofMinutes(5)));
+
+        monitor.scan();
+
+        assertThat(ticketRepository.findById("t9").orElseThrow().getSlaBreachAt()).isNull();
+        verifyNoInteractions(notifier);
+    }
+
+    @Test
+    void pausedTimeIsExcludedFromSlaAge() {
+        // 墙钟 5 分钟,但累计暂停 5 分钟 → 有效计时 0,不超时
+        ticket("t10", TicketService.STATUS_PENDING_APPROVAL, "P1", NOW.minus(Duration.ofMinutes(5)));
+        TicketEntity entity = ticketRepository.findById("t10").orElseThrow();
+        entity.setSlaPausedSeconds(300L);
+        ticketRepository.save(entity);
+
+        monitor.scan();
+
+        assertThat(ticketRepository.findById("t10").orElseThrow().getSlaBreachAt()).isNull();
+        verifyNoInteractions(notifier);
+    }
+
+    @Test
+    void pauseThenResumeAccumulatesAndRejectsDuplicateCalls() {
+        TicketService service = new TicketService(ticketRepository, new LocalTicketIdGenerator());
+        String id = service.create("暂停计时验证工单", "cust-001");
+
+        assertThat(service.pauseSla(id)).isTrue();
+        assertThat(service.pauseSla(id)).isFalse();
+
+        // 模拟已暂停 120 秒后恢复:暂停时长累加,暂停起点清空
+        TicketEntity paused = ticketRepository.findById(id).orElseThrow();
+        paused.setSlaPausedAt(Instant.now().minusSeconds(120));
+        ticketRepository.save(paused);
+
+        assertThat(service.resumeSla(id)).isTrue();
+        TicketEntity resumed = ticketRepository.findById(id).orElseThrow();
+        assertThat(resumed.getSlaPausedAt()).isNull();
+        assertThat(resumed.getSlaPausedSeconds()).isGreaterThanOrEqualTo(120L);
+        assertThat(service.resumeSla(id)).isFalse();
     }
 
     // ---- 造数辅助 ----

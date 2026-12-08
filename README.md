@@ -261,7 +261,11 @@ curl.exe -s -X POST http://localhost:8080/api/tickets/submit -H "X-API-Key: ak-d
 ```bash
 GET /api/metrics/summary                 # 全量汇总
 GET /api/metrics/tickets?from=&to=       # 时间窗口报表(from/to 为 ISO-8601,缺省为全量)
+GET /api/metrics/tickets?groupBy=tenant  # 下钻:tenant|agent|category|channel|priority|status
+GET /api/metrics/tickets.csv?groupBy=status  # 同口径 CSV 导出(附件下载)
 ```
+
+下钻分组返回 `groups[]`：每个维度键的创建/结单/超时留痕数、CSAT 样本与均分、MTTR 均值/中位数；空处理人/空分类保留为 `UNASSIGNED`/`UNCLASSIFIED` 占位，不静默丢样本。CSV 与 JSON 走同一聚合函数，导出数字可直接与页面复核。
 
 口径：**自动化结单率** = CLOSED 且无人工池/审批介入 ÷ 总量；**人工升级率** = ESCALATED 或进过人工池 ÷ 总量；**审批触发率** = 待审批或已有决策 ÷ 总量；**质检通过率** = PASS ÷ (PASS+REJECTED)，契约无效不计分母；**MTTR** = 结单时间戳 - 创建时间的均值/中位数（质检驳回重开会清空结单时间、再次结单重新计时）。
 
@@ -395,6 +399,20 @@ curl.exe -s -H "X-Operator-Key: op-demo-viewer" http://localhost:8080/api/metric
 手工复核：1 单 P1 待审批未闭环，超 1 分钟解决时限 → SLA 达成率 (1-1)/1=0%；人工升级率 100%（被 SLA 拉进人工池）。此时仍可正常审批结单（升级只拉人不改状态）；人工池 `claim/resolve` 处理后工单转 CLOSED。
 
 路由：`triage 节点 → SlaPriorityRules 推导 priority 落 ticket.priority → SlaMonitor(@Scheduled) 扫未闭环+未留痕工单 → 双计时器判定 → breach(留痕 + 入池 + 审计 + 加急)`。
+
+**策略化与暂停计时**（阶段 3.1）：时限不再只能改配置文件，支持按「租户 + 优先级」覆盖（`sla_policy` 表，`scopeKey='*'` 为全局默认；解析顺序 租户 → 全局 → `application.yml`）。运营接口：
+
+```bash
+# 维护策略(需 SLA_MANAGE,ADMIN;时限单位分钟,必须为正)
+PUT /api/sla/policies/P1
+{"scopeKey":"cust-001","responseMinutes":5,"resolveMinutes":30,"enabled":true}
+
+# 等待客户补充/第三方处理时暂停计时,恢复后累计暂停时长,巡检不计入超时
+POST /api/sla/tickets/{ticketId}/pause
+POST /api/sla/tickets/{ticketId}/resume
+```
+
+暂停/恢复均为条件更新（重复暂停/恢复返回 409），多实例下不会重复累加；暂停前已超时的单仍按超时处置，不因暂停洗白。
 
 ### 剧本 6：工单多轮对话——PENDING 单基于上下文续跑，客户无需重复背景
 
@@ -772,8 +790,25 @@ curl.exe -s -X POST http://localhost:8080/api/dolphin/chat -H "Content-Type: app
 | `dolphin_notify_queue_depth` | `MqNotifySender` | 通知队列当前深度；持续 >0 = 通知产出快于限速投递 |
 | `dolphin_notify_queue_dropped_total` | `MqNotifySender` | 队列满被拒的通知条数（拒绝比静默积压诚实） |
 | `dolphin_notify_dead_letter_total` | `MqNotifySender` | 重试耗尽转死信的通知条数 |
+| `dolphin_sla_breach_total` | `SlaMonitor`（按 level/priority 分桶） | SLA 超时并成功升级的工单数；与审计 `sla-breach` 同源 |
 
-> 边界说明：指标已落地并经本地 curl 验证，**Prometheus 采集端未搭建**（运维设施，接入只需 scrape 配置指向 `/actuator/prometheus`）；JVM/HTTP 等基础指标由 actuator 自动注册。
+**采集闭环**：`deploy/` 提供应用 + Prometheus + Alertmanager + Grafana 的 compose 栈，Prometheus 抓取 `/actuator/prometheus`，Grafana 预置 `Dolphin Overview` 面板（HTTP 速率/5xx/p95、SLA 超时、LLM 许可、通知队列、JVM 堆、存活）。告警规则覆盖应用不可达、HTTP 5xx、SLA 超时、LLM 闸门打满、通知丢弃/死信，以及原有的模型 5xx/429 仿真规则。
+
+```bash
+cd deploy && docker compose up -d --build
+# 应用 http://localhost:8080 | Prometheus :9090 | Grafana :3000 (admin/admin)
+```
+
+**容器化**：根目录 `Dockerfile` 多阶段构建（Maven 构建 → JRE 运行，非 root 用户，H2 数据目录挂卷），凭证一律运行时环境变量注入，不写入镜像。只跑监控层（应用在宿主机）时，把 `prometheus.yml` 的 `dolphin:8080` 改为 `host.docker.internal:8080` 即可。
+
+### 限流与合规（租户配额 / PII 脱敏 / 审计保留）
+
+- **API 限流**：`RateLimitFilter` 在认证之后按凭证做固定窗口计数（客户按租户、运营按人员，未认证按 IP），保护 `/api/tickets`、`/api/human-tickets`、`/api/metrics`、`/api/knowledge`、`/api/sla`；超限返回 **429 + `Retry-After`**，指标 `dolphin_rate_limit_rejected_total{scope}`。配置 `dolphin.rate-limit.capacity/window`（默认 120 次/分钟）。
+- **租户每日配额**：`dolphin.rate-limit.tenant-daily-quota`（默认 500，0=不限）限制单租户每日提交工单数，防止刷爆受理队列；超限同样 429。
+- **PII 脱敏**：审计落库/日志与钉钉通知在出站前统一掩码手机号、邮箱、18 位身份证（`PiiMasker`）；工单原文仍按原样落库供客服处理，脱敏只作用于长期留存/跨系统外发文本。
+- **审计保留**：`AuditRetentionJob` 每天按 `dolphin.audit.retention-days`（默认 180，<=0 不清理）删除过期审计行，`V8` 补 `audit_log(at)` 索引；删除量指标 `dolphin_audit_retention_deleted_total`。
+
+> 诚实边界：限流计数在进程内，单实例精确；多实例部署时实际放行量 = 配置值 × 节点数，生产应换 Redis/网关限流（过滤器接口不变）。工单原文未做数据库加密，属于后续密钥管理/字段级加密范畴。
 
 ### 通知链路：进程内 MQ 语义（`channel=direct|mq`）
 

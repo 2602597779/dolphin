@@ -138,6 +138,24 @@ dolphin:
     # 启动后首次巡检延迟(避开启动高峰)
     scan-initial-delay: ${DOLPHIN_SLA_SCAN_INITIAL_DELAY:30s}
 
+  # ---- API 限流 + 租户配额(第一梯队 3)---------------------------------------
+  # 按凭证固定窗口计数:客户按租户、运营按人员,未认证按 IP;超限 429 + Retry-After。
+  # 诚实边界:计数在进程内,多实例部署时实际放行量=配置值×节点数,生产换 Redis/网关。
+  rate-limit:
+    enabled: ${DOLPHIN_RATE_LIMIT_ENABLED:true}
+    # 单凭证单窗口请求数(默认 120/min,覆盖轮询场景;演示可调大)
+    capacity: ${DOLPHIN_RATE_LIMIT_CAPACITY:120}
+    window: ${DOLPHIN_RATE_LIMIT_WINDOW:1m}
+    # 每租户每日提交工单上限(0=不限);防单租户刷爆受理队列
+    tenant-daily-quota: ${DOLPHIN_RATE_LIMIT_TENANT_DAILY_QUOTA:500}
+
+  # ---- 审计保留(合规:到期删除,避免无限增长)--------------------------------
+  audit:
+    # 保留天数;<=0=不清理
+    retention-days: ${DOLPHIN_AUDIT_RETENTION_DAYS:180}
+    # 清理任务 cron(默认每天 03:30)
+    retention-cron: "${DOLPHIN_AUDIT_RETENTION_CRON:0 30 3 * * *}"
+
   # ---- 多实例就绪(发号器 / 会话 / 任务队列:接口留口,默认单机实现)---------
   # 诚实边界:只做「接口 + 默认实现 + 配置切换」,无 Redis/ZooKeeper/真实 MQ 客户端依赖;
   # 单实例行为与抽取前逐字节一致(offline 演示与既有测试基线不受影响)。

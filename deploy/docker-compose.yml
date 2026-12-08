@@ -1,10 +1,33 @@
-# M1 监控告警仿真层:Prometheus + Alertmanager
-# 用法:docker compose up -d(dolphin 应用需在本机 8080 端口运行)
-# 说明:容器通过 host.docker.internal 访问宿主机上的 dolphin 应用
+# Dolphin 可观测闭环 + 容器化:应用 + Prometheus + Alertmanager + Grafana。
+# 用法:cd deploy && docker compose up -d --build
+#   - 应用:http://localhost:8080(offline profile,无需外部模型 Key)
+#   - Prometheus:http://localhost:9090  Grafana:http://localhost:3000(admin/admin)
+# 只跑监控层(应用在宿主机 8080):docker compose up -d prometheus alertmanager grafana,
+# 并把 prometheus.yml 中 dolphin 目标改为 host.docker.internal:8080。
 services:
+  dolphin:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: dolphin-app
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-offline}
+      # 真实模型/钉钉凭证只从宿主机环境变量透传,缺省为空即离线演示
+      DOLPHIN_API_KEY: ${DOLPHIN_API_KEY:-}
+      DOLPHIN_BASE_URL: ${DOLPHIN_BASE_URL:-}
+      DOLPHIN_MODEL: ${DOLPHIN_MODEL:-}
+      DOLPHIN_DINGTALK_WEBHOOK_URL: ${DOLPHIN_DINGTALK_WEBHOOK_URL:-}
+      DOLPHIN_DINGTALK_SECRET: ${DOLPHIN_DINGTALK_SECRET:-}
+    volumes:
+      - dolphin-data:/app/data
+
   prometheus:
     image: prom/prometheus:v2.53.0
     container_name: dolphin-prometheus
+    depends_on:
+      - dolphin
     ports:
       - "9090:9090"
     volumes:
@@ -18,3 +41,21 @@ services:
       - "9093:9093"
     volumes:
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: dolphin-grafana
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  dolphin-data:

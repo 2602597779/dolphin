@@ -1,4 +1,4 @@
-# 模型服务核心告警规则(对应参考方案的 5xx 与限流两类监控)
+# Dolphin 告警规则:模型服务(业务仿真)+ 应用自身(可观测闭环)。
 groups:
   - name: model-alerts
     rules:
@@ -21,3 +21,65 @@ groups:
         annotations:
           summary: "模型限流告警: uid={{ $labels.uid }} model={{ $labels.model }}"
           description: "过去 1 分钟 429 速率 {{ $value }} 次/秒,超过阈值 0.1"
+
+  - name: dolphin-app-alerts
+    rules:
+      - alert: DolphinAppDown
+        expr: up{job="dolphin"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          type: app-down
+        annotations:
+          summary: "Dolphin 应用不可达"
+          description: "Prometheus 已连续 1 分钟抓取不到 /actuator/prometheus"
+
+      - alert: DolphinHttp5xxRateHigh
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+          type: http-5xx
+        annotations:
+          summary: "Dolphin HTTP 5xx 速率突增"
+          description: "过去 5 分钟 5xx 速率 {{ $value }} 次/秒,超过阈值 0.1"
+
+      - alert: DolphinSlaBreach
+        expr: increase(dolphin_sla_breach_total[10m]) > 0
+        for: 0s
+        labels:
+          severity: warning
+          type: sla-breach
+        annotations:
+          summary: "SLA 超时升级: level={{ $labels.level }} priority={{ $labels.priority }}"
+          description: "过去 10 分钟有 {{ $value }} 张工单超时并升级人工池"
+
+      - alert: DolphinLlmGuardSaturated
+        expr: dolphin_llm_guard_permits == 0
+        for: 2m
+        labels:
+          severity: warning
+          type: llm-saturated
+        annotations:
+          summary: "LLM 并发闸门持续打满"
+          description: "可用许可连续 2 分钟为 0,下游配额可能不足或调用悬挂"
+
+      - alert: DolphinNotifyQueueDropped
+        expr: increase(dolphin_notify_queue_dropped_total[10m]) > 0
+        for: 0s
+        labels:
+          severity: warning
+          type: notify-dropped
+        annotations:
+          summary: "通知队列满导致丢弃"
+          description: "过去 10 分钟丢弃 {{ $value }} 条通知(旁路可丢,但需关注积压)"
+
+      - alert: DolphinNotifyDeadLetter
+        expr: increase(dolphin_notify_dead_letter_total[10m]) > 0
+        for: 0s
+        labels:
+          severity: warning
+          type: notify-dead-letter
+        annotations:
+          summary: "通知重试耗尽进入死信"
+          description: "过去 10 分钟 {{ $value }} 条通知进入死信,检查 webhook 配置与网络"

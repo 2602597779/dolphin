@@ -184,6 +184,76 @@ class MetricsServiceTest {
         assertThat(w.from()).isEqualTo(Instant.EPOCH.toString());
     }
 
+    @Test
+    void groupByTenantDrillsDownCreatedClosedCsatAndMttr() {
+        // 租户 A:2 单(1 结单,CSAT 5,1 单超时留痕);租户 B:1 单(结单,CSAT 3)
+        ticketFull("g1", TicketService.STATUS_CLOSED, "cust-A", "agent-1", "故障", "API",
+                T0, T0.plusSeconds(60), 5);
+        ticketFull("g2", TicketService.STATUS_NEW, "cust-A", null, "咨询", "CHAT",
+                T0, null, null);
+        ticketFull("g3", TicketService.STATUS_CLOSED, "cust-B", "agent-2", "故障", "API",
+                T0, T0.plusSeconds(120), 3);
+        TicketEntity g1 = ticketRepository.findById("g1").orElseThrow();
+        g1.setSlaBreachAt(T0.plusSeconds(30));
+        ticketRepository.save(g1);
+
+        MetricsService.WindowStats w = service().tickets(
+                T0.minusSeconds(1), T0.plusSeconds(200), "tenant");
+
+        assertThat(w.groups()).hasSize(2);
+        MetricsService.GroupStats a = group(w, "cust-A");
+        assertThat(a.created()).isEqualTo(2);
+        assertThat(a.closed()).isEqualTo(1);
+        assertThat(a.breached()).isEqualTo(1);
+        assertThat(a.csatSamples()).isEqualTo(1);
+        assertThat(a.csatAverage()).isEqualTo(5.0);
+        assertThat(a.mttr().meanSeconds()).isEqualTo(60.0);
+
+        MetricsService.GroupStats b = group(w, "cust-B");
+        assertThat(b.created()).isEqualTo(1);
+        assertThat(b.closed()).isEqualTo(1);
+        assertThat(b.breached()).isZero();
+        assertThat(b.csatAverage()).isEqualTo(3.0);
+    }
+
+    @Test
+    void groupByAgentKeepsUnassignedBucket() {
+        ticketFull("g1", TicketService.STATUS_CLOSED, "cust-A", "agent-1", "故障", "API",
+                T0, T0.plusSeconds(60), null);
+        ticketFull("g2", TicketService.STATUS_NEW, "cust-A", null, "咨询", "CHAT",
+                T0, null, null);
+
+        MetricsService.WindowStats w = service().tickets(
+                T0.minusSeconds(1), T0.plusSeconds(200), "agent");
+
+        assertThat(group(w, "agent-1").created()).isEqualTo(1);
+        assertThat(group(w, "UNASSIGNED").created()).isEqualTo(1);
+        assertThat(group(w, "UNASSIGNED").closed()).isZero();
+    }
+
+    @Test
+    void csvExportUsesSameDrilldownNumbers() {
+        ticketFull("g1", TicketService.STATUS_CLOSED, "cust-A", "agent-1", "故障", "API",
+                T0, T0.plusSeconds(60), 5);
+        ticketFull("g2", TicketService.STATUS_NEW, "cust-A", null, "咨询", "CHAT",
+                T0, null, null);
+
+        String csv = service().ticketsCsv(T0.minusSeconds(1), T0.plusSeconds(200), "status");
+
+        assertThat(csv).startsWith("groupBy,key,created,closed,breached,csatSamples,"
+                + "csatAverage,mttrMeanSeconds,mttrMedianSeconds");
+        assertThat(csv).contains("status,CLOSED,1,1,0,1,5.0,60.0,60.0");
+        assertThat(csv).contains("status,NEW,1,0,0,0,0.0,0.0,0.0");
+    }
+
+    @Test
+    void unknownGroupByIsRejected() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service().tickets(null, null, "region"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("groupBy");
+    }
+
     // ---- 结单时间戳落戳/清空(台账服务行为,MTTR 的数据前提) ----
 
     @Test
@@ -230,6 +300,23 @@ class MetricsServiceTest {
     private void ticket(String id, String status, String priority, Instant createdAt, Instant closedAt) {
         ticketRepository.save(new TicketEntity(id, "m-" + id, status, "cust-001",
                 priority, createdAt, createdAt, closedAt));
+    }
+
+    /** 下钻测试造数:租户/处理人/分类/渠道/CSAT 均可控 */
+    private void ticketFull(String id, String status, String customerId, String assignee,
+                            String category, String channel, Instant createdAt, Instant closedAt,
+                            Integer csat) {
+        TicketEntity e = new TicketEntity(id, "m-" + id, status, customerId,
+                "P3", createdAt, createdAt, closedAt);
+        e.setAssignee(assignee);
+        e.setCategory(category);
+        e.setChannel(channel);
+        e.setCsatScore(csat);
+        ticketRepository.save(e);
+    }
+
+    private static MetricsService.GroupStats group(MetricsService.WindowStats w, String key) {
+        return w.groups().stream().filter(g -> g.key().equals(key)).findFirst().orElseThrow();
     }
 
     private void approvalDecision(String ticketId) {

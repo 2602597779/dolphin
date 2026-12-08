@@ -99,6 +99,14 @@ public class TicketEntity {
     @Column(name = "csat_score")
     private Integer csatScore;
 
+    /** SLA 暂停起点(null=未暂停):等待客户补充/第三方处理期间冻结计时 */
+    @Column(name = "sla_paused_at")
+    private Instant slaPausedAt;
+
+    /** 历史累计暂停秒数:恢复时累加,巡检用「墙钟时长 - 累计暂停」判定超时 */
+    @Column(name = "sla_paused_seconds")
+    private Long slaPausedSeconds;
+
     protected TicketEntity() {
     }
 
@@ -122,6 +130,7 @@ public class TicketEntity {
         this.updatedAt = updatedAt;
         this.closedAt = closedAt;
         this.reopenCount = 0;
+        this.slaPausedSeconds = 0L;
     }
 
     public String getId() {
@@ -258,5 +267,21 @@ public class TicketEntity {
 
     public void setCsatScore(Integer csatScore) {
         this.csatScore = csatScore;
+    }
+
+    public Instant getSlaPausedAt() {
+        return slaPausedAt;
+    }
+
+    public Long getSlaPausedSeconds() {
+        return slaPausedSeconds;
+    }
+
+    public void setSlaPausedAt(Instant slaPausedAt) {
+        this.slaPausedAt = slaPausedAt;
+    }
+
+    public void setSlaPausedSeconds(Long slaPausedSeconds) {
+        this.slaPausedSeconds = slaPausedSeconds;
     }
 }

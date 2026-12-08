@@ -7,6 +7,8 @@ import com.dolphin.ticket.repo.TicketEntity;
 import com.dolphin.ticket.repo.TicketRepository;
 import com.dolphin.ticket.service.HumanTicketPool;
 import com.dolphin.ticket.service.TicketService;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -47,7 +49,8 @@ public class SlaMonitor {
     private final HumanTicketPool humanTicketPool;
     private final AuditLogger auditLogger;
     private final NotifySender notifySender;
-    private final SlaProperties properties;
+    private final SlaPolicyService policyService;
+    private final MeterRegistry meterRegistry;
     private final Clock clock;
 
     /**
@@ -61,15 +64,17 @@ public class SlaMonitor {
                       HumanTicketPool humanTicketPool,
                       AuditLogger auditLogger,
                       NotifySender notifySender,
-                      SlaProperties properties,
+                      SlaPolicyService policyService,
                       SlaBreachGuard breachGuard,
+                      MeterRegistry meterRegistry,
                       Clock clock) {
         this.ticketRepository = ticketRepository;
         this.humanTicketPool = humanTicketPool;
         this.auditLogger = auditLogger;
         this.notifySender = notifySender;
-        this.properties = properties;
+        this.policyService = policyService;
         this.breachGuard = breachGuard;
+        this.meterRegistry = meterRegistry;
         this.clock = clock;
     }
 
@@ -81,36 +86,55 @@ public class SlaMonitor {
             initialDelayString = "${dolphin.sla.scan-initial-delay:30s}")
     public void scan() {
         Instant now = clock.instant();
+        // 一轮扫描共用一份策略快照:扫描途中改配置不会让同批工单口径不一致
+        SlaPolicyService.PolicySet policies = policyService.load();
         // 未闭环且从未 breach 的工单(breach 留痕后跳过,天然幂等)
         List<TicketEntity> openTickets =
                 ticketRepository.findByStatusNotAndSlaBreachAtIsNull(TicketService.STATUS_CLOSED);
         for (TicketEntity ticket : openTickets) {
             String priority = priorityOrDefault(ticket.getPriority());
-            Duration age = Duration.between(ticket.getCreatedAt(), now);
-            String level = breachLevel(ticket.getStatus(), priority, age);
+            Duration age = effectiveAge(ticket, now);
+            String level = breachLevel(ticket.getStatus(), priority, age, policies, ticket.getCustomerId());
             if (level != null) {
-                breach(ticket, priority, age, level, now);
+                breach(ticket, priority, age, level, now, policies);
             }
         }
     }
 
+    /**
+     * 有效计时 = 墙钟时长 - 累计暂停秒数 - 当前暂停段的已暂停时长。
+     * 暂停期间不产生新的超时;暂停前已超时的单仍会按超时处置(不因暂停洗白)。
+     */
+    private static Duration effectiveAge(TicketEntity ticket, Instant now) {
+        Duration wall = Duration.between(ticket.getCreatedAt(), now);
+        long paused = ticket.getSlaPausedSeconds() == null ? 0 : ticket.getSlaPausedSeconds();
+        if (ticket.getSlaPausedAt() != null) {
+            paused += Math.max(0, Duration.between(ticket.getSlaPausedAt(), now).getSeconds());
+        }
+        Duration age = wall.minusSeconds(paused);
+        return age.isNegative() ? Duration.ZERO : age;
+    }
+
     /** 判定超时级别:null=未超时;RESPONSE=响应超时;RESOLVE=解决超时(响应未超先判响应) */
-    private String breachLevel(String status, String priority, Duration age) {
+    private String breachLevel(String status, String priority, Duration age,
+                               SlaPolicyService.PolicySet policies, String tenantId) {
+        SlaPolicyService.Limits limits = policies.limits(tenantId, priority);
         // NEW/RUNNING/PROCESSING 均视为"尚未产出客户可见回复":PROCESSING 是 O8 异步受理后的在途状态,
         // 图卡死(线程丢失/云调用悬挂)时由响应计时器兜底升级人工,工单不会停在 PROCESSING 无人问津
         if ((TicketService.STATUS_NEW.equals(status) || TicketService.STATUS_RUNNING.equals(status)
                 || TicketService.STATUS_PROCESSING.equals(status))
-                && age.compareTo(properties.responseOf(priority)) > 0) {
+                && age.compareTo(limits.response()) > 0) {
             return "RESPONSE";
         }
-        if (age.compareTo(properties.resolveOf(priority)) > 0) {
+        if (age.compareTo(limits.resolve()) > 0) {
             return "RESOLVE";
         }
         return null;
     }
 
     /** 超时动作:抢占处置权(留痕) + 入队(若未在池) + 审计 + 加急通知 */
-    private void breach(TicketEntity ticket, String priority, Duration age, String level, Instant now) {
+    private void breach(TicketEntity ticket, String priority, Duration age, String level, Instant now,
+                        SlaPolicyService.PolicySet policies) {
         String ticketId = ticket.getId();
         // 多实例防重:抢占 + 留痕是同一个原子动作(条件 UPDATE where sla_breach_at is null)。
         // 抢不到说明别的节点(或上一轮巡检)已经处置过这张单,直接跳过全部副作用:
@@ -119,9 +143,17 @@ public class SlaMonitor {
             log.debug("[sla] 超时处置权已被抢占,跳过 ticketId={} level={}", ticketId, level);
             return;
         }
+        // 业务指标:Prometheus 侧按 level/priority 聚合,告警规则见 deploy/prometheus/alert-rules.yml
+        Counter.builder("dolphin.sla.breach")
+                .description("SLA 超时并成功升级的工单数")
+                .tag("level", level)
+                .tag("priority", priority)
+                .register(meterRegistry)
+                .increment();
 
+        SlaPolicyService.Limits limits = policies.limits(ticket.getCustomerId(), priority);
         String reason = "SLA超时:" + level + "(优先级" + priority + ",已耗时" + minutes(age)
-                + "分钟,时限" + minutes(limitOf(level, priority)) + "分钟)";
+                + "分钟,时限" + minutes(limitOf(level, limits)) + "分钟)";
         // 未入人工池才入队:保留已认领(CLAIMED)状态,不重置别人的处理进度
         boolean newlyQueued = humanTicketPool.get(ticketId).isEmpty();
         if (newlyQueued) {
@@ -140,8 +172,8 @@ public class SlaMonitor {
                 reason, ticketId, priority, minutes(age), notified);
     }
 
-    private Duration limitOf(String level, String priority) {
-        return "RESPONSE".equals(level) ? properties.responseOf(priority) : properties.resolveOf(priority);
+    private static Duration limitOf(String level, SlaPolicyService.Limits limits) {
+        return "RESPONSE".equals(level) ? limits.response() : limits.resolve();
     }
 
     private static String priorityOrDefault(String priority) {

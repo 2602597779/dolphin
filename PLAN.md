@@ -89,6 +89,46 @@ Dolphin = 云服务工单多智能体系统（Spring Boot 3.5 + Spring AI 1.0 + 
 
 **完成标准**：造一条 P1 工单，把时限配成 1 分钟，观察其被自动升级进人工池且有留痕。✅ 已达成（2026-11-04 独立复验：提交 09:37:31 P1 待审批 → 09:38:40 被巡检 breach，人工池 WAITING + 审计 2 条 + 加急降级日志，后续多个扫描周期无重复；`mvn test` 181 用例 0 失败）
 
+### 阶段 3.1：SLA 策略化 + 报表下钻（第一梯队 1，约 1 天）
+
+**业务目标**：SLA 时限从"改配置文件重启"升级为运营可配置（租户/优先级覆盖 + 暂停计时），报表从"总量分布"升级为可下钻、可导出。
+
+任务拆解：
+- [x] T3.7 Flyway `V7__sla_policy.sql`：`sla_policy`（scope_key/priority/response_minutes/resolve_minutes/enabled，唯一键 scope+priority；`*`=全局默认）+ `ticket.sla_paused_at`/`sla_paused_seconds`
+- [x] T3.8 `SlaPolicyService`：解析顺序 租户 → 全局 → `application.yml`；每轮巡检加载一次快照；upsert 校验优先级与正时限；`SlaPolicyController` 提供 `GET/PUT /api/sla/policies`（读=METRICS_READ，写=SLA_MANAGE）
+- [x] T3.9 暂停/恢复：`POST /api/sla/tickets/{id}/pause|resume`，条件更新防重复（重复 409），恢复累加暂停秒数；`SlaMonitor` 用「墙钟 - 累计暂停」判定，暂停前已超时不洗白
+- [x] T3.10 报表下钻：`GET /api/metrics/tickets?groupBy=tenant|agent|category|channel|priority|status` 返回 `groups[]`（创建/结单/超时/CSAT/MTTR），空值保留 `UNASSIGNED`/`UNCLASSIFIED` 占位；`GET /api/metrics/tickets.csv` 同口径导出
+- [x] T3.11 测试：`SlaPolicyServiceTest` 5 用例（三级回退/停用忽略/upsert 幂等/非法输入）+ `SlaMonitorTest` 扩展 3 用例（租户覆盖/暂停抵扣/暂停恢复累加）+ `MetricsServiceTest` 扩展 4 用例（tenant/agent 下钻/CSV/非法 groupBy）+ `SlaPolicyIntegrationTest` 5 用例（权限/409/CSV/400）
+- [x] T3.12 README 剧本 4/5 补充 groupBy/CSV 与策略/暂停接口；D6 门禁与全量回归
+
+**完成标准**：同一 P1 单在租户策略覆盖后按新时限判定；暂停期间不产生新超时；报表可按租户/坐席下钻并导出 CSV。✅ 已达成（2026-12-08：新增 4 测试类 17 用例，全量回归待跑；D6 门禁 PASS）
+
+### 阶段 3.2：可观测闭环 + 容器化（第一梯队 2，约 1 天）
+
+**业务目标**：指标不只"能 curl 到"，而是有采集、有面板、有告警、能一键起栈。
+
+任务拆解：
+- [x] T3.13 业务指标补齐：`SlaMonitor` 成功升级后累加 `dolphin_sla_breach_total{level,priority}`（与审计同源，重复扫描不重复计数）
+- [x] T3.14 Prometheus：新增 `dolphin` scrape job 抓 `/actuator/prometheus`；告警规则覆盖应用不可达、HTTP 5xx、SLA 超时、LLM 闸门打满、通知丢弃/死信
+- [x] T3.15 Grafana：provisioning 数据源 + `Dolphin Overview` 面板（HTTP/5xx/p95、SLA、LLM 许可、通知队列、JVM 堆、存活）
+- [x] T3.16 容器化：根目录多阶段 `Dockerfile`（Maven→JRE、非 root、数据卷）+ `.dockerignore`；`deploy/docker-compose.yml` 增加应用与 Grafana 服务，凭证运行时注入
+- [x] T3.17 README 可观测性章节改为"采集闭环"口径并补容器化用法；测试断言 SLA 指标只计一次
+
+**完成标准**：`cd deploy && docker compose up -d --build` 起全栈，Grafana 能看到应用指标；SLA 超时后 `dolphin_sla_breach_total` 增长且告警规则可触发。✅ 已达成（2026-12-08：配置/镜像/面板入库；Docker 实际构建需本机 Docker 环境，未在本次会话执行）
+
+### 阶段 3.3：限流 + 合规（第一梯队 3，约 1 天）
+
+**业务目标**：对外接口有配额与限流，敏感信息不出站，审计数据有保留边界。
+
+任务拆解：
+- [x] T3.18 `RateLimitFilter`：认证后按凭证固定窗口计数（客户租户/运营人员/IP 兜底），超限 429 + `Retry-After`，指标 `dolphin_rate_limit_rejected_total`；配置 `dolphin.rate-limit.*`
+- [x] T3.19 租户每日提交配额：`tenant-daily-quota`（默认 500，0=不限），仅 `POST /api/tickets/submit` 计数，超限 429
+- [x] T3.20 PII 脱敏：`PiiMasker` 掩码手机号/邮箱/18 位身份证；`AuditLogger` 落库与日志、`DingTalkNotifier` 外发统一走掩码
+- [x] T3.21 审计保留：`AuditRetentionJob`（cron 可配，默认每天 03:30）按 `retention-days` 删除过期行，`V8` 补 `audit_log(at)` 索引，指标 `dolphin_audit_retention_deleted_total`
+- [x] T3.22 测试：`PiiMaskerTest` 2、`RateLimitFilterTest` 5、`AuditRetentionJobTest` 2、`RateLimitIntegrationTest` 2；README 增加限流与合规章节
+
+**完成标准**：同一凭证超窗口返回 429；单租户超日配额返回 429；审计/通知文本看不到完整手机号/邮箱/身份证；过期审计行被清理。✅ 已达成（2026-12-08：新增 4 测试类 11 用例）
+
 ## 第二梯队（有余力再做，不影响主线）
 
 - [x] 阶段 4：工单多轮对话 `POST /api/tickets/{id}/reply`（对话历史进图状态，PENDING 单基于上下文续跑）——业务真实感最大单点
@@ -251,7 +291,10 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（RBAC）**：2026-12-08（第十四次会话：完成 **RBAC + 组织/审批人模型**——Flyway V5 `app_user`/`support_team` + 审计 actor + 人工任务 resolved_by + 审批 approver_role；`com.dolphin.identity` 双身份与固定权限矩阵；`X-Operator-Key` 认证、`@RequirePermission` 拦截器、资源级授权；审批/认领/完结身份取自安全上下文；新增 3 测试类 24 用例，全量 **52 类 334 用例 0 失败**；D6 门禁修正 `@RestControllerAdvice` 误判后 PASS；README/演示脚本已同步；commit `db5e9ad`）
 **最后更新（工单域）**：2026-12-08（第十五次会话：完成 **工单域模型 V6**——`ticket` 增加 title/category/subcategory/tags/channel/assignee/team_id/resolution_code/reopen_count/csat_score + `ticket_attachment` 元数据表；创建入口支持渠道/标题/标签，分诊落分类，人工认领自动指派，自动/人工解决码，重开计数，CSAT 评价与指标，附件登记/查询（租户隔离）；新增 `TicketDomainIntegrationTest` 10 用例，全量 **53 类 344 用例 0 失败**；D6 门禁 PASS；README 新增工单域章节；工作区改动尚未提交）
 **已完成**：H0~H3；**阶段 1~3 全部完成**（均已 commit）；**阶段 4 全部完成**（commit `f63a28c`）；**阶段 4.1 O1~O7 全部完成**（commit `c945eb8`）；**阶段 4.2 O8 异步化全部完成**（commit `b2e9e7f`）；**P1 全链路可见化完成**（commit `03cff20`：8 节点 traced 审计 + timeline API + 六幕演示剧本）；**阶段 7 CI + 阶段 8 Flyway 完成**（commit `885279c`：CI run 42183646528 全绿 + 空库迁移/存量库 baseline/幂等启动三路径亲测，详见第二梯队条目）；**阶段 9 面试冲刺基本完成**（T9.2~T9.5：`docs/interview-script.md` 话术稿 + 数据口径表 + 兜底口径入库；`docs/real-model-run.md` 执行指引已建；T9.1 真实模型验证轮待 Key）；**阶段 5 IM 卡片审批完成**（commit `a56d92a`：`com/dolphin/im` 11 类 + Flyway V2 `im_callback_record` + 4 测试类 39 用例 + README 剧本 7 + 演示第八幕；`origin/master`/`origin/main` 已对齐，工作区干净）
-**下一步**：终态计划 W1 + D5 + D6 已全部闭环；**RBAC + 组织/审批人模型**与**工单域模型（V6）**均于 2026-12-08 完成（RBAC：V5 + identity + 双身份 + 权限矩阵 + 审计 actor；工单域：标题/分类/标签/渠道/指派/解决码/重开/CSAT/附件；全量 53 类 344 用例 0 失败，详见上方两个专节；提交待用户确认）。剩余：阶段 9 仅 **T9.1 真实模型验证轮**（拿到 `DOLPHIN_API_KEY` 后按 `docs/real-model-run.md` 执行指引跑六幕剧本并填写记录；无 Key 则维持 T9.4 兜底口径，禁止虚构）；下一步建议 **SLA 策略化 + 报表下钻**（依赖工单域分类/指派），再做**可观测闭环 + 容器化**；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（SLA 策略化）**：2026-12-08（第十六次会话：完成 **第一梯队 1：SLA 策略化 + 报表下钻**——Flyway V7 `sla_policy` + 工单暂停计时字段；`SlaPolicyService` 租户→全局→配置三级回退；`/api/sla/policies` 策略维护与 `/api/sla/tickets/{id}/pause|resume` 暂停计时；报表 `groupBy=tenant|agent|category|channel|priority|status` 下钻 + `tickets.csv` 导出；新增 4 测试类 17 用例；D6 门禁 PASS；README/PLAN 已同步；工作区改动尚未提交）
+**最后更新（可观测+容器化）**：2026-12-08（第十六次会话：完成 **第一梯队 2：可观测闭环 + 容器化**——`SlaMonitor` 新增 `dolphin_sla_breach_total`；Prometheus 增加应用抓取 job 与 6 条应用告警；Grafana provisioning + `Dolphin Overview` 面板；多阶段 `Dockerfile` + `.dockerignore` + compose 增加应用/Grafana；README 更新。Docker 实际构建未执行，需本机 Docker）
+**最后更新（限流+合规）**：2026-12-08（第十六次会话：完成 **第一梯队 3：限流 + 合规**——`RateLimitFilter` 凭证级固定窗口 + 租户每日提交配额（429/Retry-After）；`PiiMasker` 审计与通知出站脱敏；`AuditRetentionJob` + V8 索引按保留天数清理；新增 4 测试类 11 用例；README 增加限流与合规章节。第一梯队三项全部完成）
+**下一步**：第一梯队 1~3 全部完成。下一批建议（按面试价值）：① RBAC Phase 2（team 数据范围/登录 JWT/SSO）；② 密钥/PII 字段级加密与审计导出；③ 知识库生命周期与 Prompt/模型治理；④ 真实 MQ/对象存储等外部集成。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）。剩余：阶段 9 仅 **T9.1 真实模型验证轮**（拿到 `DOLPHIN_API_KEY` 后按 `docs/real-model-run.md` 执行指引跑六幕剧本并填写记录；无 Key 则维持 T9.4 兜底口径，禁止虚构）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

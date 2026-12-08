@@ -39,6 +39,10 @@ public class MetricsService {
     /** 质检审计动作名(与 QualityReviewService 落痕约定一致) */
     static final String ACTION_QUALITY_REVIEW = "quality-review";
 
+    /** 报表下钻支持的维度(与 MetricsController 校验保持一致) */
+    private static final java.util.Set<String> GROUP_BY_DIMENSIONS =
+            java.util.Set.of("tenant", "agent", "category", "channel", "priority", "status");
+
     private final TicketRepository ticketRepository;
     private final AuditLogRepository auditLogRepository;
 
@@ -73,10 +77,19 @@ public class MetricsService {
     public record Mttr(long sampleSize, double meanSeconds, double medianSeconds) {
     }
 
-    /** 时间窗口报表:创建于 [from, to] 的工单分布 + 窗口内结单的 MTTR */
+    /** 时间窗口报表:创建于 [from, to] 的工单分布 + 窗口内结单的 MTTR + 可选下钻分组 */
     public record WindowStats(String from, String to, long createdTickets,
                               Map<String, Long> byStatus, Map<String, Long> byPriority,
-                              List<DailyCount> daily, long closedTickets, Mttr mttr) {
+                              List<DailyCount> daily, long closedTickets, Mttr mttr,
+                              List<GroupStats> groups) {
+    }
+
+    /**
+     * 下钻分组统计:同一维度键下的创建/结单/超时/CSAT/MTTR。
+     * 键为 {@code UNASSIGNED}/{@code UNCLASSIFIED} 等占位值,不吞掉空值样本。
+     */
+    public record GroupStats(String key, long created, long closed, long breached,
+                             long csatSamples, double csatAverage, Mttr mttr) {
     }
 
     /** 按日汇总(系统时区) */
@@ -112,6 +125,15 @@ public class MetricsService {
 
     /** 时间窗口报表:from/to 为 ISO-8601;null 时 from 取 epoch、to 取当前时刻 */
     public WindowStats tickets(Instant from, Instant to) {
+        return tickets(from, to, null);
+    }
+
+    /**
+     * 时间窗口报表 + 下钻分组。
+     *
+     * @param groupBy tenant|agent|category|channel|priority|status;null/空 = 不分组
+     */
+    public WindowStats tickets(Instant from, Instant to, String groupBy) {
         Instant f = from == null ? Instant.EPOCH : from;
         Instant t = to == null ? Instant.now() : to;
         List<TicketEntity> created = ticketRepository.findByCreatedAtBetween(f, t);
@@ -122,7 +144,82 @@ public class MetricsService {
                 created.stream().collect(Collectors.groupingBy(
                         MetricsService::priorityOrDefault, TreeMap::new, Collectors.counting())),
                 dailySeries(created, closed),
-                closed.size(), mttr(closed));
+                closed.size(), mttr(closed), groups(created, closed, groupBy));
+    }
+
+    /** 下钻分组:创建/结单/超时/CSAT/MTTR 按同一维度键聚合 */
+    private static List<GroupStats> groups(List<TicketEntity> created, List<TicketEntity> closed,
+                                           String groupBy) {
+        if (groupBy == null || groupBy.isBlank()) {
+            return List.of();
+        }
+        if (!GROUP_BY_DIMENSIONS.contains(groupBy)) {
+            throw new IllegalArgumentException("不支持的 groupBy: " + groupBy);
+        }
+        Map<String, List<TicketEntity>> createdByKey = created.stream()
+                .collect(Collectors.groupingBy(e -> groupKey(e, groupBy), TreeMap::new, Collectors.toList()));
+        Map<String, List<TicketEntity>> closedByKey = closed.stream()
+                .collect(Collectors.groupingBy(e -> groupKey(e, groupBy), TreeMap::new, Collectors.toList()));
+        java.util.TreeSet<String> keys = new java.util.TreeSet<>(createdByKey.keySet());
+        keys.addAll(closedByKey.keySet());
+        return keys.stream().map(key -> {
+            List<TicketEntity> c = createdByKey.getOrDefault(key, List.of());
+            List<TicketEntity> d = closedByKey.getOrDefault(key, List.of());
+            long breached = c.stream().filter(e -> e.getSlaBreachAt() != null).count();
+            List<Integer> scores = c.stream().map(TicketEntity::getCsatScore)
+                    .filter(java.util.Objects::nonNull).toList();
+            double avg = scores.isEmpty() ? 0.0
+                    : round1(scores.stream().mapToInt(Integer::intValue).average().orElse(0));
+            return new GroupStats(key, c.size(), d.size(), breached,
+                    scores.size(), avg, mttr(d));
+        }).toList();
+    }
+
+    /** 维度键:空值保留为显式占位,避免"未指派/未分类"被静默丢弃 */
+    private static String groupKey(TicketEntity e, String groupBy) {
+        return switch (groupBy) {
+            case "tenant" -> blankTo(e.getCustomerId(), "INTERNAL");
+            case "agent" -> blankTo(e.getAssignee(), "UNASSIGNED");
+            case "category" -> blankTo(e.getCategory(), "UNCLASSIFIED");
+            case "channel" -> blankTo(e.getChannel(), "UNKNOWN");
+            case "priority" -> priorityOrDefault(e);
+            case "status" -> blankTo(e.getStatus(), "UNKNOWN");
+            default -> throw new IllegalArgumentException("不支持的 groupBy: " + groupBy);
+        };
+    }
+
+    private static String blankTo(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
+    /** 下钻报表 CSV(UTF-8 BOM 由调用方决定;此处只产出纯文本) */
+    public String ticketsCsv(Instant from, Instant to, String groupBy) {
+        WindowStats stats = tickets(from, to, groupBy);
+        StringBuilder sb = new StringBuilder("groupBy,key,created,closed,breached,csatSamples,"
+                + "csatAverage,mttrMeanSeconds,mttrMedianSeconds\n");
+        for (GroupStats g : stats.groups()) {
+            sb.append(csv(groupBy)).append(',')
+                    .append(csv(g.key())).append(',')
+                    .append(g.created()).append(',')
+                    .append(g.closed()).append(',')
+                    .append(g.breached()).append(',')
+                    .append(g.csatSamples()).append(',')
+                    .append(g.csatAverage()).append(',')
+                    .append(g.mttr().meanSeconds()).append(',')
+                    .append(g.mttr().medianSeconds()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** CSV 字段转义:含逗号/引号/换行时加引号,内部引号双写 */
+    private static String csv(String value) {
+        if (value == null) {
+            return "";
+        }
+        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+            return "\"" + value.replace("\"", "\"\"") + "\"";
+        }
+        return value;
     }
 
     // ---- 内部计算 ----

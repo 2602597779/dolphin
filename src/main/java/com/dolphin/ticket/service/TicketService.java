@@ -8,6 +8,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -188,6 +189,29 @@ public class TicketService {
             e.setUpdatedAt(Instant.now());
             repository.save(e);
         });
+    }
+
+    /**
+     * 暂停 SLA 计时(等待客户补充/第三方处理)。返回 false 表示工单不存在或已在暂停中。
+     */
+    @Transactional
+    public boolean pauseSla(String id) {
+        return repository.pauseSla(id, Instant.now()) > 0;
+    }
+
+    /**
+     * 恢复 SLA 计时:把本次暂停时长累加进累计暂停秒数。返回 false 表示未处于暂停态。
+     */
+    @Transactional
+    public boolean resumeSla(String id) {
+        Instant now = Instant.now();
+        return repository.findById(id)
+                .filter(e -> e.getSlaPausedAt() != null)
+                .map(e -> {
+                    long seconds = Math.max(0, Duration.between(e.getSlaPausedAt(), now).getSeconds());
+                    return repository.resumeSla(id, seconds, now) > 0;
+                })
+                .orElse(false);
     }
 
     /**

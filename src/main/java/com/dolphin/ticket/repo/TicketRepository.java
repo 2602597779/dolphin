@@ -109,6 +109,25 @@ public interface TicketRepository extends JpaRepository<TicketEntity, String> {
                            @Param("to") String to,
                            @Param("now") Instant now);
 
+    /**
+     * 暂停 SLA 计时(条件更新:仅未暂停时可暂停,重复请求返回 0)。
+     * 与超时抢占同款原子语义,多实例下不会出现两个暂停起点互相覆盖。
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update TicketEntity t set t.slaPausedAt = :at, t.updatedAt = :at"
+            + " where t.id = :id and t.slaPausedAt is null")
+    int pauseSla(@Param("id") String id, @Param("at") Instant at);
+
+    /**
+     * 恢复 SLA 计时:清空暂停起点并把本次暂停秒数累加到 {@code sla_paused_seconds}。
+     * 条件更新({@code sla_paused_at is not null})保证并发恢复只有一个赢家,不会重复累加。
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update TicketEntity t set t.slaPausedAt = null,"
+            + " t.slaPausedSeconds = coalesce(t.slaPausedSeconds, 0) + :seconds, t.updatedAt = :at"
+            + " where t.id = :id and t.slaPausedAt is not null")
+    int resumeSla(@Param("id") String id, @Param("seconds") long seconds, @Param("at") Instant at);
+
     /** SLA 超时工单数(达成率分母 = 工单总量) */
     long countBySlaBreachAtNotNull();
 

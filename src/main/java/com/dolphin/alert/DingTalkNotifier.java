@@ -67,6 +67,9 @@ public class DingTalkNotifier {
      * @return true=钉钉确认接收(errcode=0);false=未配置或发送失败(已留痕,不抛异常)
      */
     public boolean sendMarkdown(String title, String text) {
+        // 合规:通知会跨系统外发,统一掩码 PII(工单原文落库不受影响)
+        title = com.dolphin.compliance.PiiMasker.mask(title);
+        text = com.dolphin.compliance.PiiMasker.mask(text);
         if (!isConfigured()) {
             log.info("[alert-notify] 未配置钉钉 webhook,降级日志通知。title={}\n{}", title, text);
             return false;

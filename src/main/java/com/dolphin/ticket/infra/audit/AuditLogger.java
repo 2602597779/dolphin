@@ -1,6 +1,7 @@
 package com.dolphin.ticket.infra.audit;
 
 import com.dolphin.cloud.CloudApiProperties;
+import com.dolphin.compliance.PiiMasker;
 import com.dolphin.identity.Principal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,9 +49,11 @@ public class AuditLogger {
     public void log(String ticketId, String action, String paramsSummary, Principal principal) {
         String actor = principal == null ? "system" : principal.id();
         String actorType = principal == null ? "SYSTEM" : principal.type().name();
+        // 合规:审计会长期留存,落库/打印前统一掩码手机号/邮箱/身份证
+        String masked = PiiMasker.mask(paramsSummary);
         log.info("[AUDIT] provider={} ticketId={} action={} actor={} params={}",
-                cloudProperties.getProvider(), ticketId, action, actor, paramsSummary);
-        auditLogRepository.save(new AuditLogEntity(ticketId, action, paramsSummary,
+                cloudProperties.getProvider(), ticketId, action, actor, masked);
+        auditLogRepository.save(new AuditLogEntity(ticketId, action, masked,
                 actor, actorType, Instant.now()));
     }
 }

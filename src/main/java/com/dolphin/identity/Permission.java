@@ -25,6 +25,8 @@ public enum Permission {
     METRICS_READ,
     /** 知识库摄取 */
     KNOWLEDGE_INGEST,
+    /** 维护 SLA 策略(时限/暂停开关) */
+    SLA_MANAGE,
     /** 用户/角色管理(预留) */
     USER_MANAGE
 }
