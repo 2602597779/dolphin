@@ -21,6 +21,7 @@ data/
 .relay/
 .skills/
 .ai/
+.cac/
 
 # 系统
 .DS_Store

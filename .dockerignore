@@ -1,0 +1,15 @@
+target/
+data/
+.git/
+.idea/
+.cac/
+.codegraph/
+.screenshots/
+.skills/
+.relay/
+.trae/
+.opencode/
+.ai/
+**/*.iml
+**/*.ipr
+**/*.iws
