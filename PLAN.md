@@ -143,6 +143,21 @@ Dolphin = 云服务工单多智能体系统（Spring Boot 3.5 + Spring AI 1.0 + 
 
 **完成标准**：草稿不可检索；发布后可检索且带引用；改版期间旧版本可检索、新版本发布后旧索引删除；租户/角色 ACL 生效；工单结单只进草稿；全量测试与 D6 通过。✅ 已达成（2026-12-08：新增 5 测试类 22 用例，全量 394 用例 0 失败；D6 PASS）
 
+### 阶段 3.5：在线检索质量工程（混合召回 / RRF / rerank / 质量闸门 / 引用 / 评测，约 2 天）
+
+**业务目标**：把"单库单路向量 topK"升级为可解释、可评估、可插拔的在线检索链路，补齐与成熟 RAG 项目的核心差距。
+
+任务拆解：
+- [x] T3.29 混合召回：`KeywordKnowledgeSearcher` 对 `kb_chunk` 做 ASCII 词 + 中文 bigram 的 LIKE 召回（转义通配符），失败降级纯向量
+- [x] T3.30 RRF 融合：`ReciprocalRankFusion`（k=60），按排名融合向量/关键词两路，避免分数量纲直接相加
+- [x] T3.31 rerank 抽象：`RerankService` + 默认 `NoOpRerankService`，`RagConfig` 用 `@ConditionalOnMissingBean` 留出真实实现插槽
+- [x] T3.32 质量闸门：`KnowledgeQualityGate` 基于最高相关度 + 命中条数给出 sufficient/confidence；`RagQaHandler` 资料不足时明确收敛转人工
+- [x] T3.33 引用后处理：`CitationPostProcessor` 编号上下文 + 答案末尾「参考文档」，已有章节不重复追加
+- [x] T3.34 检索指标：`dolphin.knowledge.retrieval.latency/recalled/filtered/requests`，按 channel 与过滤原因分标签
+- [x] T3.35 评测集：`eval-set.jsonl` 20 条 + `KnowledgeRetrievalEvalTest` recall@3（阈值 0.80）；RRF/分词/引用/闸门纯单测
+
+**完成标准**：混合召回可召回产品名/错误码/中文短语；质量闸门低分明确降级；答案带参考文档；检索指标可在 Actuator/Prometheus 观察；recall@3 ≥ 0.80；全量测试与 D6 通过。✅ 已达成（2026-12-09：新增 1 集成测试 + 4 单测类，全量 408 用例 0 失败；D6 PASS）
+
 ## 第二梯队（有余力再做，不影响主线）
 
 - [x] 阶段 4：工单多轮对话 `POST /api/tickets/{id}/reply`（对话历史进图状态，PENDING 单基于上下文续跑）——业务真实感最大单点
@@ -309,7 +324,8 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（可观测+容器化）**：2026-12-08（第十六次会话：完成 **第一梯队 2：可观测闭环 + 容器化**——`SlaMonitor` 新增 `dolphin_sla_breach_total`；Prometheus 增加应用抓取 job 与 6 条应用告警；Grafana provisioning + `Dolphin Overview` 面板；多阶段 `Dockerfile` + `.dockerignore` + compose 增加应用/Grafana；README 更新。Docker 实际构建未执行，需本机 Docker）
 **最后更新（限流+合规）**：2026-12-08（第十六次会话：完成 **第一梯队 3：限流 + 合规**——`RateLimitFilter` 凭证级固定窗口 + 租户每日提交配额（429/Retry-After）；`PiiMasker` 审计与通知出站脱敏；`AuditRetentionJob` + V8 索引按保留天数清理；新增 4 测试类 11 用例；README 增加限流与合规章节。第一梯队三项全部完成）
 **最后更新（知识库生命周期）**：2026-12-08（第十七次会话：完成 **知识库生命周期**——V9 七张表；粘贴/上传摄取流水线（清洗/PII/密钥拦截/去重/标题感知分块/job 重试）；草稿→审核→发布→归档与版本快照；GLOBAL/TENANT/RESTRICTED ACL；发布时向量化、改版原子切换、归档删索引；结构化引用；工单结单只进草稿；反馈/统计/reindex；新增 5 测试类 22 用例，全量 394 用例 0 失败，D6 PASS；README/PLAN 已同步）
-**下一步**：知识库 P1~P3 已完成。剩余建议：① 知识库 P4（PDF/Word Tika、URL 抓取、混合检索/rerank、评测集）；② RBAC Phase 2（team 数据范围/登录 JWT/SSO）；③ 密钥/字段级加密与审计导出；④ 真实 MQ/对象存储。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）。剩余：阶段 9 仅 **T9.1 真实模型验证轮**（拿到 `DOLPHIN_API_KEY` 后按 `docs/real-model-run.md` 执行指引跑六幕剧本并填写记录；无 Key 则维持 T9.4 兜底口径，禁止虚构）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（在线检索质量工程）**：2026-12-09（第十八次会话：完成 **阶段 3.5 在线检索质量工程**——向量+关键词混合召回（ASCII 词 + 中文 bigram，LIKE 通配符转义）；RRF 融合（k=60）；`RerankService` 抽象 + no-op 默认实现；`KnowledgeQualityGate` 质量闸门（低分明确转人工）；`CitationPostProcessor` 编号引用 + 参考文档；检索指标（latency/recalled/filtered/requests）；20 条评测集 + recall@3 回归（实测 20/20）；新增 1 集成测试 + 4 单测类，全量 **408 用例 0 失败**，D6 PASS；README/PLAN 已同步）
+**下一步**：在线检索 P0 已完成。剩余建议：① 知识库离线 P4（PDF/Word Tika、URL 抓取、真实解析与编码检测）；② 真实 rerank 模型接入（百炼/本地 cross-encoder）；③ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；④ 密钥/字段级加密与审计导出；⑤ 真实 MQ/对象存储。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

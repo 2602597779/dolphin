@@ -122,10 +122,17 @@ public class ScriptedChatModel implements ChatModel {
      */
     private String diagnosis(String user) {
         String u = user == null ? "" : user;
+        // 剧本判定只看本轮诉求,不能被检索到的知识片段带偏
+        // (例如知识里出现"5xx"不应把"连不上"改判成告警剧本)
+        String rawOnly = u;
+        int knowledgeIdx = u.indexOf("已检索到的相似工单");
+        if (knowledgeIdx >= 0) {
+            rawOnly = u.substring(0, knowledgeIdx);
+        }
         // 多轮上下文:本轮诉求优先(如上轮"连不上"改口本轮"443 端口",按本轮改道);
-        // 本轮无剧本特征时回退全文,模糊追问沿历史剧本续跑
-        String head = currentTurn(u);
-        String base = hasDiagnosisSignal(head) ? head : u;
+        // 本轮无剧本特征时回退本轮原文,模糊追问沿历史剧本续跑
+        String head = currentTurn(rawOnly);
+        String base = hasDiagnosisSignal(head) ? head : rawOnly;
         if (base.contains("5xx") || base.contains("限流") || base.contains("429")) {
             return """
                     【故障摘要】推理服务持续返回 5xx/限流,uid=u-demo 的模型 qwen-plus 调用错误率超过阈值。

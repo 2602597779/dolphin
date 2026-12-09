@@ -44,17 +44,21 @@ class KnowledgeLifecycleIntegrationTest {
                 List.of("量子"), KbArticleEntity.VISIBILITY_TENANT, List.of(),
                 KbArticleEntity.SOURCE_MANUAL, null, AGENT);
 
-        assertThat(search(content, CUSTOMER_A)).isEmpty();
+        // 混合检索会召回其他共享关键词的已发布知识,这里只断言草稿本身不可见
+        assertThat(search(content, CUSTOMER_A)).extracting(TicketRetriever.KnowledgeHit::articleId)
+                .doesNotContain(draft.id());
 
         articleService.submit(draft.id(), AGENT);
-        assertThat(search(content, CUSTOMER_A)).isEmpty();
+        assertThat(search(content, CUSTOMER_A)).extracting(TicketRetriever.KnowledgeHit::articleId)
+                .doesNotContain(draft.id());
 
         articleService.approve(draft.id(), APPROVER);
         assertThat(search(content, CUSTOMER_A)).extracting(TicketRetriever.KnowledgeHit::articleId)
                 .contains(draft.id());
 
         articleService.archive(draft.id(), Principal.operator("u-admin", "管理员", Role.ADMIN));
-        assertThat(search(content, CUSTOMER_A)).isEmpty();
+        assertThat(search(content, CUSTOMER_A)).extracting(TicketRetriever.KnowledgeHit::articleId)
+                .doesNotContain(draft.id());
     }
 
     @Test
@@ -88,15 +92,17 @@ class KnowledgeLifecycleIntegrationTest {
         articleService.updateDraft(draft.id(), "连接池排障 v2", newContent, "数据库",
                 List.of(), KbArticleEntity.VISIBILITY_TENANT, List.of(), AGENT);
 
-        // 新版本未发布:旧版本仍可检索,新内容不可检索
+        // 新版本未发布:旧版本仍可检索,新版本(version=2)不可检索
         assertThat(search(oldContent, CUSTOMER_A)).isNotEmpty();
-        assertThat(search(newContent, CUSTOMER_A)).isEmpty();
+        assertThat(search(newContent, CUSTOMER_A)).noneMatch(hit -> hit.version() > 1);
 
         articleService.submit(draft.id(), AGENT);
         articleService.approve(draft.id(), APPROVER);
 
-        assertThat(search(oldContent, CUSTOMER_A)).isEmpty();
-        assertThat(search(newContent, CUSTOMER_A)).isNotEmpty();
+        assertThat(search(oldContent, CUSTOMER_A))
+                .noneMatch(hit -> hit.snippet().contains("旧版本知识"));
+        assertThat(search(newContent, CUSTOMER_A))
+                .anyMatch(hit -> hit.snippet().contains("新版本知识"));
     }
 
     @Test

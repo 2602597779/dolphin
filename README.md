@@ -704,7 +704,7 @@ curl -X POST http://localhost:8080/api/alert/webhook -H "Content-Type: applicati
 
 ### 咨询问答接入 RAG 检索
 
-`kbAnswer` 节点检索的知识片段（`[知识#articleId vN 标题] 内容`）拼入 user 消息喂给模型，与 `RagQaHandler` 同约定：召回为空显式标注"知识库暂无召回内容"；提示词要求片段已覆盖的严格按片段作答、未覆盖才用产品知识补充，抑制幻觉。检索按租户 + ACL 过滤，只有已发布版本可召回。
+`kbAnswer` 节点检索的知识片段（`[n] [知识#articleId vN 标题] 内容`）拼入 user 消息喂给模型，与 `RagQaHandler` 同约定：召回为空显式标注"知识库暂无召回内容"；提示词要求片段已覆盖的严格按片段作答、未覆盖才用产品知识补充，抑制幻觉。检索按租户 + ACL 过滤，只有已发布版本可召回；`RagQaHandler` 在拼 prompt 前先过质量闸门，资料不足直接收敛为"建议转人工"，答案末尾按 URL/文章去重追加「参考文档」。
 
 ### 知识库生命周期（摄取 → 清洗 → 分块 → 审核 → 向量化 → 检索）
 
@@ -755,7 +755,26 @@ POST /api/knowledge/admin/reindex                     # KNOWLEDGE_MANAGE 全量�
 - **工单沉淀**：结单结论只生成 `source=TICKET` 草稿，审核通过才发布（`dolphin.knowledge.auto-draft-from-tickets` 可关）。
 - **反馈**：`helpful` + comment，按文章聚合有用率；低有用率进入待复核列表。
 
-> 边界：本期只支持文本/Markdown 粘贴与 .txt/.md 上传，不做 PDF/Word、URL 抓取、混合检索/rerank；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean。
+**在线检索质量工程**
+
+检索不是"向量 topK 直接拼 prompt"，而是五段式：
+
+```text
+向量召回 + 关键词召回(kb_chunk LIKE, ASCII 词 + 中文 bigram)
+  → RRF 融合(按排名而非分数量纲)
+  → rerank(默认 no-op,可插拔)
+  → publishedVersion + 租户 + ACL 过滤(按文章去重)
+  → 质量闸门(最高相关度 < 阈值 → 资料不足) → 编号引用 + 参考文档
+```
+
+- **混合召回**：`KeywordKnowledgeSearcher` 补足产品名/错误码/专有名词；两路结果用 `ReciprocalRankFusion`（k=60）融合，同一 chunk 在多路靠前时分数更高。
+- **rerank 抽象**：`RerankService` + 默认 `NoOpRerankService`，接入百炼/本地 cross-encoder 时新增 Bean 即可，检索器不改。
+- **质量闸门**：`KnowledgeQualityGate` 取最高相关度（向量相似度与关键词命中率的较大值）并做条数加成；低于 `dolphin.knowledge.retrieval.quality-min-confidence` 时明确告知资料不足，避免弱相关片段诱发幻觉。
+- **引用后处理**：`CitationPostProcessor` 给上下文编号，答案末尾追加「参考文档」；已有该章节不重复追加。
+- **指标**：`dolphin.knowledge.retrieval.latency/recalled/filtered/requests`，按 channel（vector/keyword/total）与过滤原因（version/tenant/acl）分标签。
+- **评测集**：`src/test/resources/knowledge/eval-set.jsonl` 20 条「问题 → 期望文章」，`KnowledgeRetrievalEvalTest` 计算 recall@3，阈值 0.80 防退化。
+
+> 边界：本期只支持文本/Markdown 粘贴与 .txt/.md 上传，不做 PDF/Word、URL 抓取；rerank 是接口 + no-op 默认实现，未接真实重排模型；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean。
 
 ### 结单后异步质检
 

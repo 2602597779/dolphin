@@ -167,6 +167,20 @@ dolphin:
     # 摄取线程池(有界队列;满即拒绝并标记任务失败)
     pool-size: ${DOLPHIN_KNOWLEDGE_POOL_SIZE:2}
     queue-capacity: ${DOLPHIN_KNOWLEDGE_QUEUE_CAPACITY:200}
+    # 在线检索质量工程:混合召回 + RRF + rerank + 质量闸门 + 引用
+    retrieval:
+      hybrid-enabled: ${DOLPHIN_KNOWLEDGE_HYBRID_ENABLED:true}
+      vector-similarity-threshold: ${DOLPHIN_KNOWLEDGE_VECTOR_MIN_SIMILARITY:0.30}
+      oversample-factor: ${DOLPHIN_KNOWLEDGE_OVERSAMPLE_FACTOR:3}
+      keyword-top-k: ${DOLPHIN_KNOWLEDGE_KEYWORD_TOP_K:30}
+      keyword-max-terms: ${DOLPHIN_KNOWLEDGE_KEYWORD_MAX_TERMS:12}
+      keyword-term-limit: ${DOLPHIN_KNOWLEDGE_KEYWORD_TERM_LIMIT:100}
+      rrf-k: ${DOLPHIN_KNOWLEDGE_RRF_K:60}
+      # 默认 no-op;接入真实 rerank 模型后打开
+      rerank-enabled: ${DOLPHIN_KNOWLEDGE_RERANK_ENABLED:false}
+      rerank-top-n: ${DOLPHIN_KNOWLEDGE_RERANK_TOP_N:20}
+      quality-min-confidence: ${DOLPHIN_KNOWLEDGE_QUALITY_MIN_CONFIDENCE:0.35}
+      citation-enabled: ${DOLPHIN_KNOWLEDGE_CITATION_ENABLED:true}
 
   # ---- 审计保留(合规:到期删除,避免无限增长)--------------------------------
   audit:

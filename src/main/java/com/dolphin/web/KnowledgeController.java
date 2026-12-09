@@ -87,7 +87,8 @@ public class KnowledgeController {
         try {
             List<TicketRetriever.KnowledgeHit> hits = ticketRetriever.search(
                     request.query(), topK, Principals.from(httpRequest));
-            return Map.of("query", request.query(), "results", hits);
+            return Map.of("query", request.query(), "results", hits,
+                    "quality", ticketRetriever.assess(hits));
         } catch (Exception e) {
             return Map.of("results", List.of(), "error", "检索失败: " + e.getMessage());
         }

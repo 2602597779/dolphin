@@ -44,6 +44,9 @@ public class KnowledgeProperties {
     /** 摄取任务队列容量 */
     private int queueCapacity = 200;
 
+    /** 在线检索质量工程参数 */
+    private Retrieval retrieval = new Retrieval();
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -130,5 +133,143 @@ public class KnowledgeProperties {
 
     public void setQueueCapacity(int queueCapacity) {
         this.queueCapacity = queueCapacity;
+    }
+
+    public Retrieval getRetrieval() {
+        return retrieval;
+    }
+
+    public void setRetrieval(Retrieval retrieval) {
+        this.retrieval = retrieval;
+    }
+
+    /**
+     * 在线检索参数:混合召回、RRF 融合、rerank、质量闸门与引用。
+     *
+     * <p>所有开关默认值都保证「不接外部服务也能跑」:混合召回默认开,
+     * rerank 默认关(no-op),质量闸门阈值可调。
+     */
+    public static class Retrieval {
+
+        /** 是否启用关键词召回(关闭后退化为纯向量检索) */
+        private boolean hybridEnabled = true;
+
+        /** 向量召回相似度阈值 */
+        private double vectorSimilarityThreshold = 0.30;
+
+        /** 向量召回过采样倍数(内存过滤前多取一些) */
+        private int oversampleFactor = 3;
+
+        /** 关键词召回返回条数上限 */
+        private int keywordTopK = 30;
+
+        /** 查询分词最多保留的 term 数 */
+        private int keywordMaxTerms = 12;
+
+        /** 单个 term 最多扫描的 chunk 数 */
+        private int keywordTermLimit = 100;
+
+        /** RRF 融合常数 k(越大越平滑) */
+        private int rrfK = 60;
+
+        /** 是否启用 rerank(默认 no-op,接入真实模型后打开) */
+        private boolean rerankEnabled = false;
+
+        /** rerank 候选条数上限 */
+        private int rerankTopN = 20;
+
+        /** 质量闸门最低置信度;低于该值视为资料不足 */
+        private double qualityMinConfidence = 0.35;
+
+        /** 是否在答案末尾追加参考文档 */
+        private boolean citationEnabled = true;
+
+        public boolean isHybridEnabled() {
+            return hybridEnabled;
+        }
+
+        public void setHybridEnabled(boolean hybridEnabled) {
+            this.hybridEnabled = hybridEnabled;
+        }
+
+        public double getVectorSimilarityThreshold() {
+            return vectorSimilarityThreshold;
+        }
+
+        public void setVectorSimilarityThreshold(double vectorSimilarityThreshold) {
+            this.vectorSimilarityThreshold = vectorSimilarityThreshold;
+        }
+
+        public int getOversampleFactor() {
+            return oversampleFactor;
+        }
+
+        public void setOversampleFactor(int oversampleFactor) {
+            this.oversampleFactor = oversampleFactor;
+        }
+
+        public int getKeywordTopK() {
+            return keywordTopK;
+        }
+
+        public void setKeywordTopK(int keywordTopK) {
+            this.keywordTopK = keywordTopK;
+        }
+
+        public int getKeywordMaxTerms() {
+            return keywordMaxTerms;
+        }
+
+        public void setKeywordMaxTerms(int keywordMaxTerms) {
+            this.keywordMaxTerms = keywordMaxTerms;
+        }
+
+        public int getKeywordTermLimit() {
+            return keywordTermLimit;
+        }
+
+        public void setKeywordTermLimit(int keywordTermLimit) {
+            this.keywordTermLimit = keywordTermLimit;
+        }
+
+        public int getRrfK() {
+            return rrfK;
+        }
+
+        public void setRrfK(int rrfK) {
+            this.rrfK = rrfK;
+        }
+
+        public boolean isRerankEnabled() {
+            return rerankEnabled;
+        }
+
+        public void setRerankEnabled(boolean rerankEnabled) {
+            this.rerankEnabled = rerankEnabled;
+        }
+
+        public int getRerankTopN() {
+            return rerankTopN;
+        }
+
+        public void setRerankTopN(int rerankTopN) {
+            this.rerankTopN = rerankTopN;
+        }
+
+        public double getQualityMinConfidence() {
+            return qualityMinConfidence;
+        }
+
+        public void setQualityMinConfidence(double qualityMinConfidence) {
+            this.qualityMinConfidence = qualityMinConfidence;
+        }
+
+        public boolean isCitationEnabled() {
+            return citationEnabled;
+        }
+
+        public void setCitationEnabled(boolean citationEnabled) {
+            this.citationEnabled = citationEnabled;
+        }
     }
 }

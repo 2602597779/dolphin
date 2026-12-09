@@ -1,0 +1,20 @@
+{"query":"ECS 实例怎么重置密码","expected":"kb-ecs-reset-password"}
+{"query":"重置实例密码需要重启吗","expected":"kb-ecs-reset-password"}
+{"query":"云助手免重启重置密码","expected":"kb-ecs-reset-password"}
+{"query":"RDS 自动备份保留多久","expected":"kb-rds-backup"}
+{"query":"RDS 怎么恢复到任意时间点","expected":"kb-rds-backup"}
+{"query":"RDS 跨地域备份费用","expected":"kb-rds-backup"}
+{"query":"对象存储怎么开通","expected":"kb-oss-open"}
+{"query":"OSS 创建 Bucket 权限","expected":"kb-oss-open"}
+{"query":"OSS 大文件分片上传","expected":"kb-oss-open"}
+{"query":"ECS CPU 打满怎么处理","expected":"ticket-10001"}
+{"query":"定时任务风暴导致 CPU 高","expected":"ticket-10001"}
+{"query":"RDS 连接池耗尽怎么办","expected":"ticket-10002"}
+{"query":"应用连接泄漏怎么排查","expected":"ticket-10002"}
+{"query":"模型推理 5xx 突增","expected":"ticket-10003"}
+{"query":"UID 流量激增 OOM","expected":"ticket-10003"}
+{"query":"API 限流 429 怎么处理","expected":"kb-throttle-quota"}
+{"query":"配额怎么申请提升","expected":"kb-throttle-quota"}
+{"query":"QPS 和 TPM 双阈值","expected":"kb-throttle-quota"}
+{"query":"对象存储跨地域访问带宽","expected":"kb-oss-open"}
+{"query":"数据库备份保留 730 天","expected":"kb-rds-backup"}

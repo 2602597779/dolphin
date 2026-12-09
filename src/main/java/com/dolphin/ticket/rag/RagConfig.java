@@ -3,6 +3,7 @@ package com.dolphin.ticket.rag;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -24,5 +25,15 @@ public class RagConfig {
         SimpleVectorStore store = SimpleVectorStore.builder(embeddingModel).build();
         persistence.loadInto(store);
         return store;
+    }
+
+    /**
+     * 默认重排实现:no-op。接入真实 rerank 模型时新增 {@link RerankService}
+     * 实现并注册为 Bean,此默认 Bean 会自动退让。
+     */
+    @Bean
+    @ConditionalOnMissingBean(RerankService.class)
+    public RerankService rerankService() {
+        return new NoOpRerankService();
     }
 }

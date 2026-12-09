@@ -4,10 +4,13 @@ import com.dolphin.capability.CapabilityDescriptor;
 import com.dolphin.capability.CapabilityHandler;
 import com.dolphin.llm.LlmGuard;
 import com.dolphin.router.DialogContext;
+import com.dolphin.ticket.rag.CitationPostProcessor;
+import com.dolphin.ticket.rag.KnowledgeQualityGate;
 import com.dolphin.ticket.rag.TicketRetriever;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -45,24 +48,38 @@ public class RagQaHandler implements CapabilityHandler {
 
     @Override
     public String handle(String message, DialogContext ctx) {
-        List<String> contexts;
-        String contextBlock;
+        List<TicketRetriever.KnowledgeHit> hits;
         try {
-            contexts = ticketRetriever.retrieve(message, TOP_K);
+            hits = ticketRetriever.searchGlobal(message, TOP_K);
         } catch (Exception e) {
             // Embedding 服务不可用时降级为无上下文直答(明确告知知识库不可用)
-            contexts = List.of();
+            hits = List.of();
         }
-        contextBlock = contexts.isEmpty()
-                ? "(知识库暂无召回内容)"
-                : String.join("\n---\n", contexts);
+
+        // 质量闸门:资料不足时明确收敛,不在弱相关片段上自由发挥
+        KnowledgeQualityGate.Assessment quality = ticketRetriever.assess(hits);
+        if (!quality.sufficient()) {
+            return "抱歉,知识库中没有找到足够相关的资料,暂时无法可靠回答。"
+                    + "建议补充产品/错误码等细节,或转人工处理。";
+        }
+
+        List<String> contexts = new ArrayList<>(hits.size());
+        for (int i = 0; i < hits.size(); i++) {
+            contexts.add(CitationPostProcessor.formatForPrompt(i + 1, hits.get(i)));
+        }
+        String contextBlock = String.join("\n---\n", contexts);
         try {
             String answer = llmGuard.call(() -> chat.prompt().user("""
-                    已知资料:
+                    已知资料(编号仅用于引用):
                     %s
 
-                    用户问题:%s""".formatted(contextBlock, message)).call().content(), "rag-qa");
-            return answer == null ? "知识问答暂时不可用,请稍后再试。" : answer;
+                    用户问题:%s
+                    请严格基于资料回答,引用资料时在句末标注对应编号,如 [1]。""".formatted(contextBlock, message))
+                    .call().content(), "rag-qa");
+            if (answer == null) {
+                return "知识问答暂时不可用,请稍后再试。";
+            }
+            return CitationPostProcessor.appendReferences(answer, hits);
         } catch (Exception e) {
             return "知识问答服务暂时不可用(模型调用失败):" + e.getMessage();
         }
