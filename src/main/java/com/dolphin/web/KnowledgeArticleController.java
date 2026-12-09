@@ -56,6 +56,9 @@ public class KnowledgeArticleController {
                                     String visibility, String tenantId) {
     }
 
+    public record UrlSourceRequest(String url, String title, String visibility, String tenantId) {
+    }
+
     @PostMapping("/sources/text")
     @RequirePermission(Permission.KNOWLEDGE_INGEST)
     public ResponseEntity<?> submitText(@RequestBody TextSourceRequest body, HttpServletRequest request) {
@@ -81,6 +84,19 @@ public class KnowledgeArticleController {
         try {
             var job = ingestService.submitUpload(file, tenantFor(principal, tenantId), title,
                     visibilityFor(principal, visibility), principal);
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(job);
+        } catch (Exception e) {
+            return fail(e);
+        }
+    }
+
+    @PostMapping("/sources/url")
+    @RequirePermission(Permission.KNOWLEDGE_INGEST)
+    public ResponseEntity<?> submitUrl(@RequestBody UrlSourceRequest body, HttpServletRequest request) {
+        Principal principal = Principals.from(request);
+        try {
+            var job = ingestService.submitUrl(tenantFor(principal, body.tenantId()), body.title(),
+                    body.url(), visibilityFor(principal, body.visibility()), principal);
             return ResponseEntity.status(HttpStatus.ACCEPTED).body(job);
         } catch (Exception e) {
             return fail(e);

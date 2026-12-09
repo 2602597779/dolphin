@@ -12,6 +12,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -37,6 +38,7 @@ public class KnowledgeIngestService {
     private final KnowledgeCleaner cleaner;
     private final MarkdownChunker chunker;
     private final DocumentParserRegistry parserRegistry;
+    private final UrlContentFetcher urlFetcher;
     private final KnowledgeArticleService articleService;
     private final KnowledgeProperties properties;
     private final ThreadPoolTaskExecutor executor;
@@ -45,7 +47,7 @@ public class KnowledgeIngestService {
     public KnowledgeIngestService(KbSourceDocumentRepository sourceRepository,
                                   KbIngestJobRepository jobRepository,
                                   KnowledgeCleaner cleaner, MarkdownChunker chunker,
-                                  DocumentParserRegistry parserRegistry,
+                                  DocumentParserRegistry parserRegistry, UrlContentFetcher urlFetcher,
                                   KnowledgeArticleService articleService,
                                   KnowledgeProperties properties,
                                   @Qualifier("knowledgeExecutor") ThreadPoolTaskExecutor executor,
@@ -55,6 +57,7 @@ public class KnowledgeIngestService {
         this.cleaner = cleaner;
         this.chunker = chunker;
         this.parserRegistry = parserRegistry;
+        this.urlFetcher = urlFetcher;
         this.articleService = articleService;
         this.properties = properties;
         this.executor = executor;
@@ -106,6 +109,51 @@ public class KnowledgeIngestService {
                 visibility, KbSourceDocumentEntity.TYPE_UPLOAD, filename, file.getContentType(), principal);
     }
 
+    /** 抓取 URL 并提取正文;标题优先用调用方传入,其次页面 title/h1,最后回退 URL */
+    public JobView submitUrl(String tenantId, String title, String url, String visibility,
+                             Principal principal) {
+        requireEnabled();
+        if (url == null || url.isBlank()) {
+            throw new IllegalArgumentException("url 不能为空");
+        }
+        try {
+            UrlContentFetcher.Fetched fetched = urlFetcher.fetch(url);
+            String filename = filenameOf(fetched.finalUrl(), fetched.contentType());
+            DocumentParserRegistry.Parsed parsed = parserRegistry.parse(
+                    fetched.body(), filename, fetched.contentType());
+            String resolvedTitle = title;
+            if (resolvedTitle == null || resolvedTitle.isBlank()) {
+                resolvedTitle = parsed.title();
+            }
+            if (resolvedTitle == null || resolvedTitle.isBlank()) {
+                resolvedTitle = fetched.finalUrl();
+            }
+            log.info("[kb] URL 解析完成 url={} format={} chars={}",
+                    fetched.finalUrl(), parsed.format(), parsed.text().length());
+            return submit(tenantId, resolvedTitle, parsed.text(), visibility,
+                    KbSourceDocumentEntity.TYPE_URL, fetched.finalUrl(), fetched.contentType(), principal);
+        } catch (KnowledgePipelineException e) {
+            throw new IllegalArgumentException(e.getMessage());
+        }
+    }
+
+    private static String filenameOf(String url, String contentType) {
+        String path;
+        try {
+            path = URI.create(url).getPath();
+        } catch (Exception e) {
+            path = null;
+        }
+        String name = path == null ? "" : path.substring(path.lastIndexOf('/') + 1);
+        if (name.isBlank()) {
+            name = "url";
+        }
+        if (!name.contains(".")) {
+            name += contentType != null && contentType.toLowerCase().contains("html") ? ".html" : ".txt";
+        }
+        return name;
+    }
+
     private JobView submit(String tenantId, String title, String content, String visibility,
                            String sourceType, String filename, String mimeType, Principal principal) {
         String normalizedVisibility = visibility == null || visibility.isBlank() ? "TENANT" : visibility;
@@ -127,7 +175,7 @@ public class KnowledgeIngestService {
 
         String sourceId = newId("src");
         KbSourceDocumentEntity source = new KbSourceDocumentEntity(sourceId, tenantId, sourceType,
-                filename, mimeType, contentKey, hash, normalizedVisibility, content,
+                title, filename, mimeType, contentKey, hash, normalizedVisibility, content,
                 principal == null ? "system" : principal.id(), now);
         sourceRepository.save(source);
         KbIngestJobEntity job = new KbIngestJobEntity(newId("job"), sourceId, now);
@@ -183,7 +231,7 @@ public class KnowledgeIngestService {
             stage = KbIngestJobEntity.STAGE_READY;
             advance(job, stage, 90);
             var article = articleService.createDraft(source.getTenantId(),
-                    null, cleaned, null, java.util.List.of(), visibilityOf(source),
+                    source.getTitle(), cleaned, null, java.util.List.of(), visibilityOf(source),
                     java.util.List.of(), com.dolphin.ticket.knowledge.repo.KbArticleEntity.SOURCE_MANUAL,
                     null, com.dolphin.identity.Principal.operator(source.getCreatedBy(),
                             source.getCreatedBy(), com.dolphin.identity.Role.AGENT));

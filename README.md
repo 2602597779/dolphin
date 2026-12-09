@@ -711,7 +711,7 @@ curl -X POST http://localhost:8080/api/alert/webhook -H "Content-Type: applicati
 数据库是知识主数据源，向量库只是已发布版本的派生索引。完整链路：
 
 ```text
-粘贴/上传(.txt/.md) → 解析 → 清洗(PII/密钥) → 去重 → 标题感知分块
+粘贴/上传(.txt/.md/.pdf/.docx)/URL → 解析 → 清洗(PII/密钥) → 去重 → 标题感知分块
   → 草稿 → 提交审核 → 发布(向量化+索引) → 检索(租户+ACL) → 归档(删索引)
 ```
 
@@ -726,11 +726,15 @@ POST /api/knowledge/sources/text
 # 上传 .txt/.md/.pdf/.docx(文本自动识别 UTF-8/GBK/GB18030)
 POST /api/knowledge/sources/upload   (multipart: file, title, visibility, tenantId)
 
+# 抓取 URL 并提取 HTML 正文(标题优先级:调用方 title > 页面 title/h1 > URL)
+POST /api/knowledge/sources/url
+{"url":"https://example.com/doc","title":"可选标题","visibility":"TENANT","tenantId":"cust-001"}
+
 GET  /api/knowledge/jobs/{jobId}     # 轮询:stage/progress/error/articleId
 POST /api/knowledge/jobs/{jobId}/retry
 ```
 
-流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。解析按扩展名/MIME 分发：文本/Markdown 走 `TextDecoder`（BOM → 严格 UTF-8 → GB18030 回退），PDF 走 PDFBox 文本层抽取（扫描件明确拒绝，不做 OCR），Word `.docx` 走 POI 段落 + 表格抽取（表格转 `单元格 | 单元格`）。二进制/控制字符比例超阈值直接拒绝，避免改后缀的二进制文件"看起来入库成功"。清洗做 HTML 去标签、零宽字符/NBSP 归一、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。分块识别 Markdown 代码围栏，代码块里的 `# 注释` 不会被误判为标题。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
+流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。解析按扩展名/MIME 分发：文本/Markdown 走 `TextDecoder`（BOM → 严格 UTF-8 → GB18030 回退），PDF 走 PDFBox 文本层抽取（扫描件明确拒绝，不做 OCR），Word `.docx` 走 POI 段落 + 表格抽取（表格转 `单元格 | 单元格`），HTML 走 Jsoup 正文提取（去导航/脚本/页脚，保留标题/列表/代码块/表格）。URL 抓取用 JDK `HttpClient` 手动处理重定向并限制体积/超时，重定向目标再次过 SSRF 校验；默认拒绝回环/私网/链路本地/CGNAT/云元数据地址（`dolphin.knowledge.url-fetch.block-private-networks`，测试/内网演示可显式关闭）。来源标题随来源落库，摄取完成后作为草稿标题。二进制/控制字符比例超阈值直接拒绝，避免改后缀的二进制文件"看起来入库成功"。清洗做 HTML 去标签、零宽字符/NBSP 归一、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。分块识别 Markdown 代码围栏，代码块里的 `# 注释` 不会被误判为标题。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
 
 **生命周期与权限**
 
@@ -774,7 +778,7 @@ POST /api/knowledge/admin/reindex                     # KNOWLEDGE_MANAGE 全量�
 - **指标**：`dolphin.knowledge.retrieval.latency/recalled/filtered/requests`，按 channel（vector/keyword/total）与过滤原因（version/tenant/acl）分标签。
 - **评测集**：`src/test/resources/knowledge/eval-set.jsonl` 20 条「问题 → 期望文章」，`KnowledgeRetrievalEvalTest` 计算 recall@3，阈值 0.80 防退化。
 
-> 边界：支持文本/Markdown 粘贴与 .txt/.md/.pdf/.docx 上传；不做 URL 抓取、PDF 扫描件 OCR、旧版 .doc；rerank 是接口 + no-op 默认实现，未接真实重排模型；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean。
+> 边界：支持文本/Markdown 粘贴、.txt/.md/.pdf/.docx 上传与 http/https URL 抓取；不做 PDF 扫描件 OCR、旧版 .doc；SSRF 防护是抓取前解析校验，仍存在 DNS rebinding 窗口（生产应固定解析结果或走统一出口代理）；rerank 是接口 + no-op 默认实现，未接真实重排模型；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean。
 
 ### 结单后异步质检
 

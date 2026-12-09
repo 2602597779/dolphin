@@ -19,12 +19,14 @@ public class PlainTextParser implements DocumentParser {
         if (DocumentParser.hasExtension(filename, "txt", "md", "markdown")) {
             return true;
         }
-        return mimeType != null && (mimeType.startsWith("text/"));
+        // HTML 交给 HtmlDocumentParser,避免把标签当正文
+        return mimeType != null && mimeType.startsWith("text/")
+                && !mimeType.toLowerCase().contains("html");
     }
 
     @Override
-    public String parse(byte[] bytes, String filename) {
-        return textDecoder.decode(bytes).text();
+    public Content parse(byte[] bytes, String filename) {
+        return new Content(textDecoder.decode(bytes).text(), null);
     }
 
     @Override

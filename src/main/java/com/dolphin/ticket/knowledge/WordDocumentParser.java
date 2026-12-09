@@ -29,7 +29,7 @@ public class WordDocumentParser implements DocumentParser {
     }
 
     @Override
-    public String parse(byte[] bytes, String filename) {
+    public Content parse(byte[] bytes, String filename) {
         try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(bytes))) {
             StringBuilder text = new StringBuilder();
             for (IBodyElement element : document.getBodyElements()) {
@@ -43,7 +43,7 @@ public class WordDocumentParser implements DocumentParser {
             if (result.isEmpty()) {
                 throw new KnowledgePipelineException("PARSING", "Word 未提取到文本");
             }
-            return result;
+            return new Content(result, null);
         } catch (KnowledgePipelineException e) {
             throw e;
         } catch (Exception e) {

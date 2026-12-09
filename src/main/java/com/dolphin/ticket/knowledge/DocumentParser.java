@@ -9,13 +9,17 @@ import java.util.Locale;
  */
 public interface DocumentParser {
 
+    /** 解析结果:正文 + 可选标题(HTML 的 title/h1 可自动作为文章标题) */
+    record Content(String text, String title) {
+    }
+
     /** 是否能处理该文件(按扩展名优先,MIME 兜底) */
     boolean supports(String filename, String mimeType);
 
     /** 解析为纯文本;失败抛 {@link KnowledgePipelineException}(stage=PARSING) */
-    String parse(byte[] bytes, String filename);
+    Content parse(byte[] bytes, String filename);
 
-    /** 解析格式标识(UTF-8/GB18030/PDF/DOCX),用于日志与排障 */
+    /** 解析格式标识(UTF-8/GB18030/PDF/DOCX/HTML),用于日志与排障 */
     String format();
 
     /** 扩展名匹配(大小写不敏感) */

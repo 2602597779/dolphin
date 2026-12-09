@@ -21,7 +21,8 @@ class DocumentParserTest {
     private final DocumentParserRegistry registry = new DocumentParserRegistry(List.of(
             new PlainTextParser(new TextDecoder()),
             new PdfDocumentParser(),
-            new WordDocumentParser()));
+            new WordDocumentParser(),
+            new HtmlDocumentParser(new HtmlContentExtractor())));
 
     @Test
     void parsesPdfTextLayer() throws Exception {
@@ -49,6 +50,20 @@ class DocumentParserTest {
 
         assertThat(parsed.format()).isEqualTo("TEXT");
         assertThat(parsed.text()).isEqualTo("中文知识");
+    }
+
+    @Test
+    void parsesHtmlAndCarriesPageTitle() {
+        String html = "<html><head><title>HTML 知识文档</title></head><body>"
+                + "<article><h1>正文标题</h1><p>这是一段足够长的 HTML 正文内容。</p></article>"
+                + "</body></html>";
+
+        DocumentParserRegistry.Parsed parsed = registry.parse(
+                html.getBytes(StandardCharsets.UTF_8), "doc.html", "text/html");
+
+        assertThat(parsed.format()).isEqualTo("HTML");
+        assertThat(parsed.title()).isEqualTo("HTML 知识文档");
+        assertThat(parsed.text()).contains("# 正文标题", "这是一段足够长的 HTML 正文内容。");
     }
 
     @Test

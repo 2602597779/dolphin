@@ -15,6 +15,7 @@ public class KbSourceDocumentEntity {
 
     public static final String TYPE_PASTE = "PASTE";
     public static final String TYPE_UPLOAD = "UPLOAD";
+    public static final String TYPE_URL = "URL";
     public static final String TYPE_TICKET = "TICKET";
 
     @Id
@@ -26,6 +27,9 @@ public class KbSourceDocumentEntity {
 
     @Column(name = "source_type", nullable = false, length = 16)
     private String sourceType;
+
+    @Column(name = "title", length = 512)
+    private String title;
 
     @Column(name = "filename", length = 256)
     private String filename;
@@ -65,9 +69,17 @@ public class KbSourceDocumentEntity {
     public KbSourceDocumentEntity(String id, String tenantId, String sourceType, String filename,
                                   String mimeType, String contentKey, String contentHash,
                                   String visibility, String rawContent, String createdBy, Instant now) {
+        this(id, tenantId, sourceType, null, filename, mimeType, contentKey, contentHash,
+                visibility, rawContent, createdBy, now);
+    }
+
+    public KbSourceDocumentEntity(String id, String tenantId, String sourceType, String title,
+                                  String filename, String mimeType, String contentKey, String contentHash,
+                                  String visibility, String rawContent, String createdBy, Instant now) {
         this.id = id;
         this.tenantId = tenantId;
         this.sourceType = sourceType;
+        this.title = title == null || title.isBlank() ? null : title.trim();
         this.filename = filename;
         this.mimeType = mimeType;
         this.contentKey = contentKey;
@@ -89,6 +101,10 @@ public class KbSourceDocumentEntity {
 
     public String getSourceType() {
         return sourceType;
+    }
+
+    public String getTitle() {
+        return title;
     }
 
     public String getFilename() {

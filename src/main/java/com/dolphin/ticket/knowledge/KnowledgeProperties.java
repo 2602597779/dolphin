@@ -47,6 +47,9 @@ public class KnowledgeProperties {
     /** 单文件上传上限(字节;PDF/Word 等二进制格式需要比纯文本更宽松) */
     private long maxUploadBytes = 20L * 1024 * 1024;
 
+    /** URL 抓取参数 */
+    private UrlFetch urlFetch = new UrlFetch();
+
     /** 在线检索质量工程参数 */
     private Retrieval retrieval = new Retrieval();
 
@@ -146,12 +149,103 @@ public class KnowledgeProperties {
         this.maxUploadBytes = maxUploadBytes;
     }
 
+    public UrlFetch getUrlFetch() {
+        return urlFetch;
+    }
+
+    public void setUrlFetch(UrlFetch urlFetch) {
+        this.urlFetch = urlFetch;
+    }
+
     public Retrieval getRetrieval() {
         return retrieval;
     }
 
     public void setRetrieval(Retrieval retrieval) {
         this.retrieval = retrieval;
+    }
+
+    /**
+     * URL 抓取参数:超时、体积、重定向与内网访问控制。
+     */
+    public static class UrlFetch {
+
+        /** 是否启用 URL 摄取入口 */
+        private boolean enabled = true;
+
+        /** 连接超时(秒) */
+        private int connectTimeoutSeconds = 5;
+
+        /** 读取超时(秒) */
+        private int readTimeoutSeconds = 10;
+
+        /** 单页最大字节数 */
+        private long maxBytes = 2L * 1024 * 1024;
+
+        /** 最大重定向次数 */
+        private int maxRedirects = 3;
+
+        /** 是否拒绝内网/回环/链路本地/云元数据地址(SSRF 防护) */
+        private boolean blockPrivateNetworks = true;
+
+        /** 抓取 User-Agent */
+        private String userAgent = "DolphinKnowledgeBot/1.0";
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public int getConnectTimeoutSeconds() {
+            return connectTimeoutSeconds;
+        }
+
+        public void setConnectTimeoutSeconds(int connectTimeoutSeconds) {
+            this.connectTimeoutSeconds = connectTimeoutSeconds;
+        }
+
+        public int getReadTimeoutSeconds() {
+            return readTimeoutSeconds;
+        }
+
+        public void setReadTimeoutSeconds(int readTimeoutSeconds) {
+            this.readTimeoutSeconds = readTimeoutSeconds;
+        }
+
+        public long getMaxBytes() {
+            return maxBytes;
+        }
+
+        public void setMaxBytes(long maxBytes) {
+            this.maxBytes = maxBytes;
+        }
+
+        public int getMaxRedirects() {
+            return maxRedirects;
+        }
+
+        public void setMaxRedirects(int maxRedirects) {
+            this.maxRedirects = maxRedirects;
+        }
+
+        public boolean isBlockPrivateNetworks() {
+            return blockPrivateNetworks;
+        }
+
+        public void setBlockPrivateNetworks(boolean blockPrivateNetworks) {
+            this.blockPrivateNetworks = blockPrivateNetworks;
+        }
+
+        public String getUserAgent() {
+            return userAgent;
+        }
+
+        public void setUserAgent(String userAgent) {
+            this.userAgent = userAgent;
+        }
     }
 
     /**

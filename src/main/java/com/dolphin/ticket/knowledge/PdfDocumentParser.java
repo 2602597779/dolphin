@@ -22,7 +22,7 @@ public class PdfDocumentParser implements DocumentParser {
     }
 
     @Override
-    public String parse(byte[] bytes, String filename) {
+    public Content parse(byte[] bytes, String filename) {
         try (PDDocument document = PDDocument.load(bytes)) {
             if (document.isEncrypted()) {
                 throw new KnowledgePipelineException("PARSING", "PDF 已加密,无法解析");
@@ -34,7 +34,7 @@ public class PdfDocumentParser implements DocumentParser {
                 throw new KnowledgePipelineException("PARSING",
                         "PDF 未提取到文本,可能是扫描件(本期不支持 OCR)");
             }
-            return text;
+            return new Content(text, null);
         } catch (KnowledgePipelineException e) {
             throw e;
         } catch (Exception e) {
