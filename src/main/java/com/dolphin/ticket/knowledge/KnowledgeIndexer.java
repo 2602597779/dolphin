@@ -87,6 +87,16 @@ public class KnowledgeIndexer {
         log.info("[kb] 已删除版本索引 articleId={} version={} chunks={}", articleId, version, ids.size());
     }
 
+    /** 按 ID 删除孤儿向量(一致性巡检修复用),不触碰 chunk 台账 */
+    public void deleteVectors(java.util.Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        vectorStore.delete(new java.util.ArrayList<>(ids));
+        persistSnapshot();
+        log.info("[kb] 已删除孤儿向量 count={}", ids.size());
+    }
+
     /** 删除文章全部版本索引(删除/重建前清理) */
     public void removeArticle(String articleId) {
         List<KbChunkEntity> chunks = chunkRepository.findByArticleId(articleId);

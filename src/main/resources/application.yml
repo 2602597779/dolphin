@@ -178,6 +178,12 @@ dolphin:
       max-redirects: ${DOLPHIN_KNOWLEDGE_URL_MAX_REDIRECTS:3}
       block-private-networks: ${DOLPHIN_KNOWLEDGE_URL_BLOCK_PRIVATE:true}
       user-agent: ${DOLPHIN_KNOWLEDGE_URL_USER_AGENT:DolphinKnowledgeBot/1.0}
+    # 索引一致性巡检:以 kb_chunk 台账为权威对账向量库,发现漂移可自动修复
+    consistency:
+      enabled: ${DOLPHIN_KNOWLEDGE_CONSISTENCY_ENABLED:true}
+      scan-interval: ${DOLPHIN_KNOWLEDGE_CONSISTENCY_SCAN_INTERVAL:1h}
+      initial-delay: ${DOLPHIN_KNOWLEDGE_CONSISTENCY_INITIAL_DELAY:5m}
+      auto-repair: ${DOLPHIN_KNOWLEDGE_CONSISTENCY_AUTO_REPAIR:true}
     # 在线检索质量工程:混合召回 + RRF + rerank + 质量闸门 + 引用
     retrieval:
       hybrid-enabled: ${DOLPHIN_KNOWLEDGE_HYBRID_ENABLED:true}

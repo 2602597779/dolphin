@@ -53,6 +53,9 @@ public class KnowledgeProperties {
     /** 在线检索质量工程参数 */
     private Retrieval retrieval = new Retrieval();
 
+    /** 索引一致性巡检参数 */
+    private Consistency consistency = new Consistency();
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -163,6 +166,67 @@ public class KnowledgeProperties {
 
     public void setRetrieval(Retrieval retrieval) {
         this.retrieval = retrieval;
+    }
+
+    public Consistency getConsistency() {
+        return consistency;
+    }
+
+    public void setConsistency(Consistency consistency) {
+        this.consistency = consistency;
+    }
+
+    /**
+     * 索引一致性巡检:比对已发布版本的 chunk 台账与向量库实际 ID。
+     *
+     * <p>向量库是派生索引,发布中途失败、快照损坏、embedding 模型切换都会造成漂移;
+     * 巡检负责发现并(可选)自动修复,避免"文章已发布但检索不到"。
+     */
+    public static class Consistency {
+
+        /** 是否启用定时巡检 */
+        private boolean enabled = true;
+
+        /** 巡检周期 */
+        private String scanInterval = "1h";
+
+        /** 启动后首次巡检延迟 */
+        private String initialDelay = "5m";
+
+        /** 发现漂移时是否自动修复(重索引缺失 + 删除孤儿向量) */
+        private boolean autoRepair = true;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getScanInterval() {
+            return scanInterval;
+        }
+
+        public void setScanInterval(String scanInterval) {
+            this.scanInterval = scanInterval;
+        }
+
+        public String getInitialDelay() {
+            return initialDelay;
+        }
+
+        public void setInitialDelay(String initialDelay) {
+            this.initialDelay = initialDelay;
+        }
+
+        public boolean isAutoRepair() {
+            return autoRepair;
+        }
+
+        public void setAutoRepair(boolean autoRepair) {
+            this.autoRepair = autoRepair;
+        }
     }
 
     /**

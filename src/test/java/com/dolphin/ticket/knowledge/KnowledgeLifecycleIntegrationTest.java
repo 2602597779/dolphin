@@ -3,6 +3,7 @@ package com.dolphin.ticket.knowledge;
 import com.dolphin.identity.Principal;
 import com.dolphin.identity.Role;
 import com.dolphin.ticket.knowledge.repo.KbArticleEntity;
+import com.dolphin.ticket.rag.KeywordKnowledgeSearcher;
 import com.dolphin.ticket.rag.TicketRetriever;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,8 @@ class KnowledgeLifecycleIntegrationTest {
     private KnowledgeAclService aclService;
     @Autowired
     private TicketRetriever retriever;
+    @Autowired
+    private KeywordKnowledgeSearcher keywordSearcher;
 
     @Test
     void draftIsNotSearchableUntilApprovedAndArchiveRemovesIt() {
@@ -59,6 +62,23 @@ class KnowledgeLifecycleIntegrationTest {
         articleService.archive(draft.id(), Principal.operator("u-admin", "管理员", Role.ADMIN));
         assertThat(search(content, CUSTOMER_A)).extracting(TicketRetriever.KnowledgeHit::articleId)
                 .doesNotContain(draft.id());
+    }
+
+    @Test
+    void keywordRecallOnlyScansPublishedVersion() {
+        String content = "keywordprefilter 专属词验证:草稿阶段的 chunk 不应进入关键词召回候选集。";
+        var draft = articleService.createDraft("cust-001", "关键词预过滤", content, "检索",
+                List.of(), KbArticleEntity.VISIBILITY_TENANT, List.of(),
+                KbArticleEntity.SOURCE_MANUAL, null, AGENT);
+
+        assertThat(keywordSearcher.search("keywordprefilter")).isEmpty();
+
+        articleService.submit(draft.id(), AGENT);
+        articleService.approve(draft.id(), APPROVER);
+
+        assertThat(keywordSearcher.search("keywordprefilter"))
+                .extracting(hit -> hit.chunk().getArticleId())
+                .contains(draft.id());
     }
 
     @Test

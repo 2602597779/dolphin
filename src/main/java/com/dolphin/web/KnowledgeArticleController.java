@@ -7,6 +7,7 @@ import com.dolphin.identity.RequirePermission;
 import com.dolphin.identity.Role;
 import com.dolphin.ticket.knowledge.KnowledgeAclService;
 import com.dolphin.ticket.knowledge.KnowledgeArticleService;
+import com.dolphin.ticket.knowledge.KnowledgeIndexConsistencyService;
 import com.dolphin.ticket.knowledge.KnowledgeIngestService;
 import com.dolphin.ticket.knowledge.KnowledgeStatsService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,15 +40,18 @@ public class KnowledgeArticleController {
     private final KnowledgeArticleService articleService;
     private final KnowledgeAclService aclService;
     private final KnowledgeStatsService statsService;
+    private final KnowledgeIndexConsistencyService consistencyService;
 
     public KnowledgeArticleController(KnowledgeIngestService ingestService,
                                       KnowledgeArticleService articleService,
                                       KnowledgeAclService aclService,
-                                      KnowledgeStatsService statsService) {
+                                      KnowledgeStatsService statsService,
+                                      KnowledgeIndexConsistencyService consistencyService) {
         this.ingestService = ingestService;
         this.articleService = articleService;
         this.aclService = aclService;
         this.statsService = statsService;
+        this.consistencyService = consistencyService;
     }
 
     // ---- 来源摄取 ----
@@ -283,6 +287,28 @@ public class KnowledgeArticleController {
     public ResponseEntity<?> reindex() {
         try {
             return ResponseEntity.ok(Map.of("indexedChunks", articleService.reindexAll()));
+        } catch (Exception e) {
+            return fail(e);
+        }
+    }
+
+    /** 索引一致性只读巡检:比对已发布 chunk 台账与向量库实际 ID */
+    @GetMapping("/admin/index-consistency")
+    @RequirePermission(Permission.KNOWLEDGE_MANAGE)
+    public ResponseEntity<?> indexConsistency() {
+        try {
+            return ResponseEntity.ok(consistencyService.check());
+        } catch (Exception e) {
+            return fail(e);
+        }
+    }
+
+    /** 索引一致性巡检并修复:重索引缺失/未标记/模型不一致,删除孤儿向量与残留版本 */
+    @PostMapping("/admin/index-consistency/repair")
+    @RequirePermission(Permission.KNOWLEDGE_MANAGE)
+    public ResponseEntity<?> repairIndexConsistency() {
+        try {
+            return ResponseEntity.ok(consistencyService.repair());
         } catch (Exception e) {
             return fail(e);
         }

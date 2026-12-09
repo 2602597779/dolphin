@@ -198,6 +198,21 @@ Dolphin = 云服务工单多智能体系统（Spring Boot 3.5 + Spring AI 1.0 + 
 
 **完成标准**：URL 抓取后正文正确进入草稿且标题取页面标题；非 HTML 明确 400；内网地址默认拒绝；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 434 用例 0 失败；D6 PASS）
 
+### 阶段 3.9：索引一致性巡检 + 关键词召回下推（约 1 天）
+
+**业务目标**：把「发布/改版/归档/重建」这条最容易产生隐性漂移的链路做成可自证正确；同时把关键词召回的扫描范围收敛到已发布当前版本。
+
+任务拆解：
+- [x] T3.61 向量库可枚举：`VectorStoreInventory` + `InspectableSimpleVectorStore`（SimpleVectorStore 暴露只读 ID 快照，pgvector/Qdrant 适配器实现同一接口）
+- [x] T3.62 对账：已发布版本 chunk 台账 vs 向量库实际 ID；识别缺失向量、孤儿向量、未标记台账、embedding 模型不一致、残留版本
+- [x] T3.63 修复：缺失/未标记/模型不一致重索引；孤儿向量按 ID 删除；残留版本按版本删除；结构性问题只报告
+- [x] T3.64 运维：`GET /admin/index-consistency` 只读、`POST /admin/index-consistency/repair` 修复；定时巡检（默认 1h，自动修复可关）
+- [x] T3.65 指标：`dolphin.knowledge.index.missing/orphan/unindexed/model_mismatch/stale_ledger` + `repairs{type}`
+- [x] T3.66 关键词下推：`searchByTerm` join `kb_article`，只扫 `PUBLISHED` 且 `version = published_version` 的 chunk
+- [x] T3.67 测试：`KnowledgeIndexConsistencyIntegrationTest` 5 用例（健康/缺失/孤儿/未标记/接口权限）+ 关键词只扫发布版本集成用例
+
+**完成标准**：制造缺失/孤儿/未标记漂移后能被发现并修复；关键词召回不再命中草稿；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 440 用例 0 失败；D6 PASS）
+
 ## 第二梯队（有余力再做，不影响主线）
 
 - [x] 阶段 4：工单多轮对话 `POST /api/tickets/{id}/reply`（对话历史进图状态，PENDING 单基于上下文续跑）——业务真实感最大单点
@@ -368,7 +383,8 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（离线解析健壮性）**：2026-12-09（第十九次会话：完成 **阶段 3.6 离线解析健壮性**——`TextDecoder` BOM/严格 UTF-8/GB18030 回退；二进制与控制字符比例门禁；`MarkdownChunker` 代码围栏感知；清洗零宽字符/NBSP 归一；新增 `TextDecoderTest` 5 用例 + GBK 上传集成用例 + 代码围栏/零宽字符回归，全量 **417 用例 0 失败**，D6 PASS；README/PLAN 已同步）
 **最后更新（PDF/Word 解析）**：2026-12-09（第二十次会话：完成 **阶段 3.7 PDF/Word 解析**——`DocumentParser` + `DocumentParserRegistry` 按扩展名/MIME 分发；PDFBox 2.0.34 抽取 PDF 文本层（加密/扫描件明确拒绝）；POI 5.4.1 抽取 .docx 段落与表格；新增 `max-upload-bytes` 配置；`DocumentParserTest` 4 用例 + PDF/DOCX 上传集成用例，全量 **423 用例 0 失败**，D6 PASS；README/PLAN 已同步）
 **最后更新（URL 抓取）**：2026-12-09（第二十一次会话：完成 **阶段 3.8 URL 抓取与 HTML 正文提取**——JDK `HttpClient` 手动重定向 + 超时/体积上限；`UrlSafetyValidator` SSRF 防护（回环/私网/链路本地/CGNAT/云元数据/IPv6 ULA，重定向二次校验）；Jsoup 1.18.1 `HtmlContentExtractor` 去导航/脚本/页脚并保留结构；`POST /api/knowledge/sources/url`；V10 来源标题落库并作为草稿标题；`HtmlContentExtractorTest` 2 + `UrlSafetyValidatorTest` 6 + `UrlIngestIntegrationTest` 2 + HTML 解析用例，全量 **434 用例 0 失败**，D6 PASS；README/PLAN 已同步）
-**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析 + URL 抓取已完成。剩余建议：① 索引一致性巡检（publishedVersion 与 chunk/indexedAt 对账）；③ 真实 rerank 模型接入（百炼/本地 cross-encoder）；④ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑤ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（索引一致性巡检）**：2026-12-09（第二十二次会话：完成 **阶段 3.9 索引一致性巡检 + 关键词召回下推**——`VectorStoreInventory` 枚举向量库 ID；对账缺失/孤儿/未标记/模型不一致/残留版本并幂等修复；`GET/POST /admin/index-consistency*` + 定时巡检 + 5 项指标；关键词查询 join `kb_article` 只扫已发布当前版本；新增 5 用例 + 关键词预过滤集成用例；README/PLAN 已同步）
+**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析 + URL 抓取 + 索引一致性已完成。剩余建议：① 真实 rerank 模型接入（百炼/本地 cross-encoder）；② 反馈回流排序（有用率/衰减参与召回加权）；③ 引用粒度到 chunk（偏移/高亮）；④ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑤ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

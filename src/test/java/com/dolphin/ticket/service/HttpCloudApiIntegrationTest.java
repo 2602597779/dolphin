@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT, properties = {
         "server.port=18765",
+        "spring.datasource.url=jdbc:h2:mem:dolphin-http-cloud;DB_CLOSE_DELAY=-1",
         "dolphin.cloud.provider=http",
         "dolphin.cloud.base-url=http://localhost:18765/__mock",
         "dolphin.sim.restart-latency=PT0.5S",

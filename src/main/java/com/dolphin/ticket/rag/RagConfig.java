@@ -22,7 +22,7 @@ public class RagConfig {
 
     @Bean
     public VectorStore vectorStore(EmbeddingModel embeddingModel, VectorStoreFilePersistence persistence) {
-        SimpleVectorStore store = SimpleVectorStore.builder(embeddingModel).build();
+        SimpleVectorStore store = new InspectableSimpleVectorStore(embeddingModel);
         persistence.loadInto(store);
         return store;
     }
