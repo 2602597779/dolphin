@@ -45,6 +45,25 @@ class MarkdownChunkerTest {
     }
 
     @Test
+    void headingInsideCodeFenceIsNotTreatedAsHeading() {
+        KnowledgeProperties properties = new KnowledgeProperties();
+        MarkdownChunker chunker = new MarkdownChunker(properties);
+        String text = """
+                # 顶层
+                说明文字足够长,用于形成正文 chunk。
+                ```bash
+                # 这是注释不是标题
+                echo hello
+                ```
+                结尾说明文字。""";
+
+        List<MarkdownChunker.Chunk> chunks = chunker.chunk(text);
+
+        assertThat(chunks).allMatch(c -> !c.headingPath().contains("这是注释不是标题"));
+        assertThat(chunks).anyMatch(c -> c.text().contains("# 这是注释不是标题"));
+    }
+
+    @Test
     void exceedingMaxChunksIsRejected() {
         KnowledgeProperties properties = new KnowledgeProperties();
         properties.setMaxChunks(1);

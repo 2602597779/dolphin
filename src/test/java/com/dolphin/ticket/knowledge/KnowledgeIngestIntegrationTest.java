@@ -61,6 +61,31 @@ class KnowledgeIngestIntegrationTest {
     }
 
     @Test
+    void gbkUploadIsDecodedToUtf8() throws Exception {
+        String content = "# GBK 编码验证\n\n这是一篇使用 GBK 编码上传的知识文档,内容足够长以通过清洗门禁。";
+        MockMultipartFile file = new MockMultipartFile("file", "gbk.md", "text/markdown",
+                content.getBytes(java.nio.charset.Charset.forName("GBK")));
+
+        String body = mockMvc.perform(multipart("/api/knowledge/sources/upload")
+                        .file(file)
+                        .param("tenantId", "cust-001")
+                        .header("X-Operator-Key", OperatorSeeder.DEMO_KEY_AGENT))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode job = awaitJob(objectMapper.readTree(body).get("id").asText());
+        assertThat(job.get("status").asText()).isEqualTo("READY");
+        String articleId = job.get("articleId").asText();
+
+        String detail = mockMvc.perform(get("/api/knowledge/articles/" + articleId)
+                        .param("tenantId", "cust-001")
+                        .header("X-Operator-Key", OperatorSeeder.DEMO_KEY_AGENT))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(detail).get("content").asText())
+                .contains("GBK 编码验证");
+    }
+
+    @Test
     void duplicateContentReturnsExistingArticle() throws Exception {
         String content = "# 去重验证\n\n这是一篇用于验证租户内精确去重的知识文档,内容足够长。";
         MockMultipartFile file = new MockMultipartFile("file", "dup.md", "text/markdown",

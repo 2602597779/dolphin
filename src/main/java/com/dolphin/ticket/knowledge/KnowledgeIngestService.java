@@ -12,7 +12,6 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
@@ -38,6 +37,7 @@ public class KnowledgeIngestService {
     private final KbIngestJobRepository jobRepository;
     private final KnowledgeCleaner cleaner;
     private final MarkdownChunker chunker;
+    private final TextDecoder textDecoder;
     private final KnowledgeArticleService articleService;
     private final KnowledgeProperties properties;
     private final ThreadPoolTaskExecutor executor;
@@ -46,6 +46,7 @@ public class KnowledgeIngestService {
     public KnowledgeIngestService(KbSourceDocumentRepository sourceRepository,
                                   KbIngestJobRepository jobRepository,
                                   KnowledgeCleaner cleaner, MarkdownChunker chunker,
+                                  TextDecoder textDecoder,
                                   KnowledgeArticleService articleService,
                                   KnowledgeProperties properties,
                                   @Qualifier("knowledgeExecutor") ThreadPoolTaskExecutor executor,
@@ -54,6 +55,7 @@ public class KnowledgeIngestService {
         this.jobRepository = jobRepository;
         this.cleaner = cleaner;
         this.chunker = chunker;
+        this.textDecoder = textDecoder;
         this.articleService = articleService;
         this.properties = properties;
         this.executor = executor;
@@ -95,7 +97,12 @@ public class KnowledgeIngestService {
         }
         String content;
         try {
-            content = new String(file.getBytes(), StandardCharsets.UTF_8);
+            TextDecoder.Decoded decoded = textDecoder.decode(file.getBytes());
+            content = decoded.text();
+            log.info("[kb] 上传文件解码完成 file={} charset={} chars={}",
+                    filename, decoded.charset(), content.length());
+        } catch (KnowledgePipelineException e) {
+            throw new IllegalArgumentException(e.getMessage());
         } catch (Exception e) {
             throw new IllegalArgumentException("文件读取失败: " + e.getMessage());
         }

@@ -723,14 +723,14 @@ POST /api/knowledge/sources/text
 {"title":"ECS 重置密码","content":"# 步骤\n...","visibility":"TENANT","tenantId":"cust-001"}
 # → 202 {"id":"job-...","status":"RUNNING","stage":"RECEIVED",...}
 
-# 上传 .txt/.md(PDF/Word 本期不支持)
+# 上传 .txt/.md(PDF/Word 本期不支持;UTF-8/GBK/GB18030 自动识别)
 POST /api/knowledge/sources/upload   (multipart: file, title, visibility, tenantId)
 
 GET  /api/knowledge/jobs/{jobId}     # 轮询:stage/progress/error/articleId
 POST /api/knowledge/jobs/{jobId}/retry
 ```
 
-流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。清洗做 HTML 去标签、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
+流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。上传解码按 BOM → 严格 UTF-8 → GB18030(兼容 GBK)回退，二进制/控制字符比例超阈值直接拒绝，避免改后缀的二进制文件"看起来入库成功"。清洗做 HTML 去标签、零宽字符/NBSP 归一、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。分块识别 Markdown 代码围栏，代码块里的 `# 注释` 不会被误判为标题。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
 
 **生命周期与权限**
 

@@ -35,21 +35,31 @@ public class MarkdownChunker {
         List<Heading> stack = new ArrayList<>();
         StringBuilder buffer = new StringBuilder();
         String currentPath = "";
+        boolean inFence = false;
 
         for (String line : text.split("\n", -1)) {
-            Matcher matcher = HEADING.matcher(line);
-            if (matcher.matches()) {
-                flush(buffer, currentPath, chunks);
-                int level = matcher.group(1).length();
-                while (!stack.isEmpty() && stack.get(stack.size() - 1).level() >= level) {
-                    stack.remove(stack.size() - 1);
-                }
-                stack.add(new Heading(level, matcher.group(2).trim()));
-                currentPath = stack.stream().map(Heading::title)
-                        .reduce((a, b) -> a + " > " + b).orElse("");
-            } else {
+            String trimmed = line.stripLeading();
+            // 代码块里的 "# 注释" 不是 Markdown 标题,不能改变 headingPath
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                inFence = !inFence;
                 buffer.append(line).append('\n');
+                continue;
             }
+            if (!inFence) {
+                Matcher matcher = HEADING.matcher(line);
+                if (matcher.matches()) {
+                    flush(buffer, currentPath, chunks);
+                    int level = matcher.group(1).length();
+                    while (!stack.isEmpty() && stack.get(stack.size() - 1).level() >= level) {
+                        stack.remove(stack.size() - 1);
+                    }
+                    stack.add(new Heading(level, matcher.group(2).trim()));
+                    currentPath = stack.stream().map(Heading::title)
+                            .reduce((a, b) -> a + " > " + b).orElse("");
+                    continue;
+                }
+            }
+            buffer.append(line).append('\n');
         }
         flush(buffer, currentPath, chunks);
 

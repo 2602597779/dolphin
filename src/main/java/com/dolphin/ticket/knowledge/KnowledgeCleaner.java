@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 public class KnowledgeCleaner {
 
     private static final Pattern CONTROL_CHARS = Pattern.compile("[\\p{Cntrl}&&[^\\n\\t]]");
+    private static final Pattern ZERO_WIDTH = Pattern.compile("[\\u200B-\\u200D\\u2060\\uFEFF]");
     private static final Pattern HTML_SCRIPT = Pattern.compile("(?is)<(script|style)[^>]*>.*?</\\1>");
     private static final Pattern HTML_TAG = Pattern.compile("(?s)<[^>]+>");
     private static final Pattern MD_IMAGE = Pattern.compile("!\\[[^\\]]*]\\([^)]*\\)");
@@ -54,6 +55,8 @@ public class KnowledgeCleaner {
         }
         text = MD_IMAGE.matcher(text).replaceAll("");
         text = MD_LINK.matcher(text).replaceAll("$1");
+        text = ZERO_WIDTH.matcher(text).replaceAll("");
+        text = text.replace('\u00A0', ' ');
         text = CONTROL_CHARS.matcher(text).replaceAll("");
         text = INLINE_SPACES.matcher(text).replaceAll(" ");
         text = MULTI_BLANK.matcher(text).replaceAll("\n\n");

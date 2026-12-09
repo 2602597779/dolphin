@@ -31,6 +31,15 @@ class KnowledgeCleanerTest {
     }
 
     @Test
+    void stripsZeroWidthAndNormalizesNbsp() {
+        String cleaned = cleaner.clean(
+                "重置\u200B密码\u00A0流程说明,内容足够长以通过最小长度门禁。", "text/plain");
+
+        assertThat(cleaned).doesNotContain("\u200B").doesNotContain("\u00A0");
+        assertThat(cleaned).contains("重置密码").contains("流程说明");
+    }
+
+    @Test
     void secretPatternIsRejected() {
         assertThatThrownBy(() -> cleaner.clean("配置如下 api_key=abcdefghijklmnop123456 请勿外传", "text/plain"))
                 .isInstanceOf(KnowledgePipelineException.class)
