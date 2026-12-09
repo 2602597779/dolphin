@@ -723,14 +723,14 @@ POST /api/knowledge/sources/text
 {"title":"ECS 重置密码","content":"# 步骤\n...","visibility":"TENANT","tenantId":"cust-001"}
 # → 202 {"id":"job-...","status":"RUNNING","stage":"RECEIVED",...}
 
-# 上传 .txt/.md(PDF/Word 本期不支持;UTF-8/GBK/GB18030 自动识别)
+# 上传 .txt/.md/.pdf/.docx(文本自动识别 UTF-8/GBK/GB18030)
 POST /api/knowledge/sources/upload   (multipart: file, title, visibility, tenantId)
 
 GET  /api/knowledge/jobs/{jobId}     # 轮询:stage/progress/error/articleId
 POST /api/knowledge/jobs/{jobId}/retry
 ```
 
-流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。上传解码按 BOM → 严格 UTF-8 → GB18030(兼容 GBK)回退，二进制/控制字符比例超阈值直接拒绝，避免改后缀的二进制文件"看起来入库成功"。清洗做 HTML 去标签、零宽字符/NBSP 归一、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。分块识别 Markdown 代码围栏，代码块里的 `# 注释` 不会被误判为标题。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
+流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。解析按扩展名/MIME 分发：文本/Markdown 走 `TextDecoder`（BOM → 严格 UTF-8 → GB18030 回退），PDF 走 PDFBox 文本层抽取（扫描件明确拒绝，不做 OCR），Word `.docx` 走 POI 段落 + 表格抽取（表格转 `单元格 | 单元格`）。二进制/控制字符比例超阈值直接拒绝，避免改后缀的二进制文件"看起来入库成功"。清洗做 HTML 去标签、零宽字符/NBSP 归一、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。分块识别 Markdown 代码围栏，代码块里的 `# 注释` 不会被误判为标题。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
 
 **生命周期与权限**
 
@@ -774,7 +774,7 @@ POST /api/knowledge/admin/reindex                     # KNOWLEDGE_MANAGE 全量�
 - **指标**：`dolphin.knowledge.retrieval.latency/recalled/filtered/requests`，按 channel（vector/keyword/total）与过滤原因（version/tenant/acl）分标签。
 - **评测集**：`src/test/resources/knowledge/eval-set.jsonl` 20 条「问题 → 期望文章」，`KnowledgeRetrievalEvalTest` 计算 recall@3，阈值 0.80 防退化。
 
-> 边界：本期只支持文本/Markdown 粘贴与 .txt/.md 上传，不做 PDF/Word、URL 抓取；rerank 是接口 + no-op 默认实现，未接真实重排模型；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean。
+> 边界：支持文本/Markdown 粘贴与 .txt/.md/.pdf/.docx 上传；不做 URL 抓取、PDF 扫描件 OCR、旧版 .doc；rerank 是接口 + no-op 默认实现，未接真实重排模型；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean。
 
 ### 结单后异步质检
 

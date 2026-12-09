@@ -14,7 +14,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
@@ -37,7 +36,7 @@ public class KnowledgeIngestService {
     private final KbIngestJobRepository jobRepository;
     private final KnowledgeCleaner cleaner;
     private final MarkdownChunker chunker;
-    private final TextDecoder textDecoder;
+    private final DocumentParserRegistry parserRegistry;
     private final KnowledgeArticleService articleService;
     private final KnowledgeProperties properties;
     private final ThreadPoolTaskExecutor executor;
@@ -46,7 +45,7 @@ public class KnowledgeIngestService {
     public KnowledgeIngestService(KbSourceDocumentRepository sourceRepository,
                                   KbIngestJobRepository jobRepository,
                                   KnowledgeCleaner cleaner, MarkdownChunker chunker,
-                                  TextDecoder textDecoder,
+                                  DocumentParserRegistry parserRegistry,
                                   KnowledgeArticleService articleService,
                                   KnowledgeProperties properties,
                                   @Qualifier("knowledgeExecutor") ThreadPoolTaskExecutor executor,
@@ -55,7 +54,7 @@ public class KnowledgeIngestService {
         this.jobRepository = jobRepository;
         this.cleaner = cleaner;
         this.chunker = chunker;
-        this.textDecoder = textDecoder;
+        this.parserRegistry = parserRegistry;
         this.articleService = articleService;
         this.properties = properties;
         this.executor = executor;
@@ -80,7 +79,7 @@ public class KnowledgeIngestService {
                 filename, mimeType, principal);
     }
 
-    /** 上传 .txt/.md 文件(本期不解析 PDF/Word) */
+    /** 上传文本/Markdown/PDF/Word(.docx),按扩展名选择解析器 */
     public JobView submitUpload(MultipartFile file, String tenantId, String title, String visibility,
                                 Principal principal) {
         requireEnabled();
@@ -88,19 +87,16 @@ public class KnowledgeIngestService {
             throw new IllegalArgumentException("文件不能为空");
         }
         String filename = Optional.ofNullable(file.getOriginalFilename()).orElse("upload.txt");
-        String lower = filename.toLowerCase(Locale.ROOT);
-        if (!(lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".markdown"))) {
-            throw new IllegalArgumentException("本期仅支持 .txt/.md/.markdown 文件");
-        }
-        if (file.getSize() > properties.getMaxContentChars() * 4L) {
-            throw new IllegalArgumentException("文件过大");
+        if (file.getSize() > properties.getMaxUploadBytes()) {
+            throw new IllegalArgumentException("文件过大(上限 " + properties.getMaxUploadBytes() + " 字节)");
         }
         String content;
         try {
-            TextDecoder.Decoded decoded = textDecoder.decode(file.getBytes());
-            content = decoded.text();
-            log.info("[kb] 上传文件解码完成 file={} charset={} chars={}",
-                    filename, decoded.charset(), content.length());
+            DocumentParserRegistry.Parsed parsed = parserRegistry.parse(
+                    file.getBytes(), filename, file.getContentType());
+            content = parsed.text();
+            log.info("[kb] 上传文件解析完成 file={} format={} chars={}",
+                    filename, parsed.format(), content.length());
         } catch (KnowledgePipelineException e) {
             throw new IllegalArgumentException(e.getMessage());
         } catch (Exception e) {

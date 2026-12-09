@@ -171,6 +171,19 @@ Dolphin = 云服务工单多智能体系统（Spring Boot 3.5 + Spring AI 1.0 + 
 
 **完成标准**：GBK 文件上传后正文正确；二进制/空文件明确 400；代码块标题不污染 headingPath；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 417 用例 0 失败；D6 PASS）
 
+### 阶段 3.7：PDF/Word 解析（PDFBox / POI，约 1 天）
+
+**业务目标**：把上传格式从纯文本扩展到企业知识最常见的 PDF 与 Word `.docx`，解析层可插拔，清洗/分块/审核/索引无感知。
+
+任务拆解：
+- [x] T3.41 解析抽象：`DocumentParser` + `DocumentParserRegistry`，按扩展名/MIME 分发；新增格式只加 Bean
+- [x] T3.42 PDF：PDFBox 2.0.34 文本层抽取（按位置排序）；加密/扫描件明确拒绝，不做 OCR
+- [x] T3.43 Word：POI 5.4.1 `XWPFDocument` 按正文元素顺序抽取段落与表格；表格转 `单元格 | 单元格`
+- [x] T3.44 上传限制：新增 `dolphin.knowledge.max-upload-bytes`（默认 20MB），文本/PDF/Word 统一
+- [x] T3.45 测试：`DocumentParserTest` 4 用例（PDF/DOCX/文本分发/不支持类型）+ PDF/DOCX 上传集成用例
+
+**完成标准**：PDF/Word 上传后正文正确进入草稿；扫描件/加密 PDF/不支持格式明确 400；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 423 用例 0 失败；D6 PASS）
+
 ## 第二梯队（有余力再做，不影响主线）
 
 - [x] 阶段 4：工单多轮对话 `POST /api/tickets/{id}/reply`（对话历史进图状态，PENDING 单基于上下文续跑）——业务真实感最大单点
@@ -339,7 +352,8 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（知识库生命周期）**：2026-12-08（第十七次会话：完成 **知识库生命周期**——V9 七张表；粘贴/上传摄取流水线（清洗/PII/密钥拦截/去重/标题感知分块/job 重试）；草稿→审核→发布→归档与版本快照；GLOBAL/TENANT/RESTRICTED ACL；发布时向量化、改版原子切换、归档删索引；结构化引用；工单结单只进草稿；反馈/统计/reindex；新增 5 测试类 22 用例，全量 394 用例 0 失败，D6 PASS；README/PLAN 已同步）
 **最后更新（在线检索质量工程）**：2026-12-09（第十八次会话：完成 **阶段 3.5 在线检索质量工程**——向量+关键词混合召回（ASCII 词 + 中文 bigram，LIKE 通配符转义）；RRF 融合（k=60）；`RerankService` 抽象 + no-op 默认实现；`KnowledgeQualityGate` 质量闸门（低分明确转人工）；`CitationPostProcessor` 编号引用 + 参考文档；检索指标（latency/recalled/filtered/requests）；20 条评测集 + recall@3 回归（实测 20/20）；新增 1 集成测试 + 4 单测类，全量 **408 用例 0 失败**，D6 PASS；README/PLAN 已同步）
 **最后更新（离线解析健壮性）**：2026-12-09（第十九次会话：完成 **阶段 3.6 离线解析健壮性**——`TextDecoder` BOM/严格 UTF-8/GB18030 回退；二进制与控制字符比例门禁；`MarkdownChunker` 代码围栏感知；清洗零宽字符/NBSP 归一；新增 `TextDecoderTest` 5 用例 + GBK 上传集成用例 + 代码围栏/零宽字符回归，全量 **417 用例 0 失败**，D6 PASS；README/PLAN 已同步）
-**下一步**：在线检索 P0 + 离线文本健壮性已完成。剩余建议：① 离线格式扩展（PDF/Word Tika/PDFBox/POI、URL 抓取 Jsoup、表格/图片占位）；② 真实 rerank 模型接入（百炼/本地 cross-encoder）；③ 索引一致性巡检（publishedVersion 与 chunk/indexedAt 对账）；④ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑤ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（PDF/Word 解析）**：2026-12-09（第二十次会话：完成 **阶段 3.7 PDF/Word 解析**——`DocumentParser` + `DocumentParserRegistry` 按扩展名/MIME 分发；PDFBox 2.0.34 抽取 PDF 文本层（加密/扫描件明确拒绝）；POI 5.4.1 抽取 .docx 段落与表格；新增 `max-upload-bytes` 配置；`DocumentParserTest` 4 用例 + PDF/DOCX 上传集成用例，全量 **423 用例 0 失败**，D6 PASS；README/PLAN 已同步）
+**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析已完成。剩余建议：① URL 抓取（Jsoup + HttpClient）与 HTML 正文提取；② 索引一致性巡检（publishedVersion 与 chunk/indexedAt 对账）；③ 真实 rerank 模型接入（百炼/本地 cross-encoder）；④ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑤ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

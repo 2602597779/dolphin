@@ -167,6 +167,8 @@ dolphin:
     # 摄取线程池(有界队列;满即拒绝并标记任务失败)
     pool-size: ${DOLPHIN_KNOWLEDGE_POOL_SIZE:2}
     queue-capacity: ${DOLPHIN_KNOWLEDGE_QUEUE_CAPACITY:200}
+    # 单文件上传上限(字节;PDF/Word 等二进制格式需要更宽松)
+    max-upload-bytes: ${DOLPHIN_KNOWLEDGE_MAX_UPLOAD_BYTES:20971520}
     # 在线检索质量工程:混合召回 + RRF + rerank + 质量闸门 + 引用
     retrieval:
       hybrid-enabled: ${DOLPHIN_KNOWLEDGE_HYBRID_ENABLED:true}

@@ -44,6 +44,9 @@ public class KnowledgeProperties {
     /** 摄取任务队列容量 */
     private int queueCapacity = 200;
 
+    /** 单文件上传上限(字节;PDF/Word 等二进制格式需要比纯文本更宽松) */
+    private long maxUploadBytes = 20L * 1024 * 1024;
+
     /** 在线检索质量工程参数 */
     private Retrieval retrieval = new Retrieval();
 
@@ -133,6 +136,14 @@ public class KnowledgeProperties {
 
     public void setQueueCapacity(int queueCapacity) {
         this.queueCapacity = queueCapacity;
+    }
+
+    public long getMaxUploadBytes() {
+        return maxUploadBytes;
+    }
+
+    public void setMaxUploadBytes(long maxUploadBytes) {
+        this.maxUploadBytes = maxUploadBytes;
     }
 
     public Retrieval getRetrieval() {

@@ -86,6 +86,53 @@ class KnowledgeIngestIntegrationTest {
     }
 
     @Test
+    void pdfUploadIsParsedToDraft() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "manual.pdf", "application/pdf",
+                DocumentParserTest.samplePdf("PDFUploadKnowledge"));
+
+        String body = mockMvc.perform(multipart("/api/knowledge/sources/upload")
+                        .file(file)
+                        .param("tenantId", "cust-001")
+                        .header("X-Operator-Key", OperatorSeeder.DEMO_KEY_AGENT))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode job = awaitJob(objectMapper.readTree(body).get("id").asText());
+        assertThat(job.get("status").asText()).isEqualTo("READY");
+
+        String detail = mockMvc.perform(get("/api/knowledge/articles/" + job.get("articleId").asText())
+                        .param("tenantId", "cust-001")
+                        .header("X-Operator-Key", OperatorSeeder.DEMO_KEY_AGENT))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(detail).get("content").asText())
+                .contains("PDFUploadKnowledge");
+    }
+
+    @Test
+    void docxUploadIsParsedToDraft() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "manual.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                DocumentParserTest.sampleDocx());
+
+        String body = mockMvc.perform(multipart("/api/knowledge/sources/upload")
+                        .file(file)
+                        .param("tenantId", "cust-001")
+                        .header("X-Operator-Key", OperatorSeeder.DEMO_KEY_AGENT))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode job = awaitJob(objectMapper.readTree(body).get("id").asText());
+        assertThat(job.get("status").asText()).isEqualTo("READY");
+
+        String detail = mockMvc.perform(get("/api/knowledge/articles/" + job.get("articleId").asText())
+                        .param("tenantId", "cust-001")
+                        .header("X-Operator-Key", OperatorSeeder.DEMO_KEY_AGENT))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(detail).get("content").asText())
+                .contains("Word 知识文档");
+    }
+
+    @Test
     void duplicateContentReturnsExistingArticle() throws Exception {
         String content = "# 去重验证\n\n这是一篇用于验证租户内精确去重的知识文档,内容足够长。";
         MockMultipartFile file = new MockMultipartFile("file", "dup.md", "text/markdown",
@@ -113,9 +160,9 @@ class KnowledgeIngestIntegrationTest {
     }
 
     @Test
-    void nonTextFileIsRejected() throws Exception {
-        MockMultipartFile file = new MockMultipartFile("file", "manual.pdf", "application/pdf",
-                "pdf".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    void unsupportedFileTypeIsRejected() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "manual.exe", "application/octet-stream",
+                "binary".getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
         mockMvc.perform(multipart("/api/knowledge/sources/upload")
                         .file(file)
