@@ -1,5 +1,9 @@
 package com.dolphin.ticket.rag;
 
+import com.dolphin.ticket.knowledge.KnowledgeProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -20,6 +24,8 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class RagConfig {
 
+    private static final Logger log = LoggerFactory.getLogger(RagConfig.class);
+
     @Bean
     public VectorStore vectorStore(EmbeddingModel embeddingModel, VectorStoreFilePersistence persistence) {
         SimpleVectorStore store = new InspectableSimpleVectorStore(embeddingModel);
@@ -28,12 +34,26 @@ public class RagConfig {
     }
 
     /**
-     * 默认重排实现:no-op。接入真实 rerank 模型时新增 {@link RerankService}
-     * 实现并注册为 Bean,此默认 Bean 会自动退让。
+     * 重排实现:开启且配置了 Key 走百炼 DashScope,否则 no-op。
+     *
+     * <p>「开启但没配 Key」按 no-op 处理并在启动日志提示,避免配置半开导致检索失败;
+     * 调用失败同样在 {@link DashScopeRerankService} 内部降级为 RRF 原顺序。
      */
     @Bean
     @ConditionalOnMissingBean(RerankService.class)
-    public RerankService rerankService() {
+    public RerankService rerankService(KnowledgeProperties properties, ObjectMapper objectMapper,
+                                       KnowledgeRetrievalMetrics metrics) {
+        KnowledgeProperties.Retrieval retrieval = properties.getRetrieval();
+        if (retrieval.isRerankEnabled()
+                && retrieval.getRerankApiKey() != null
+                && !retrieval.getRerankApiKey().isBlank()) {
+            log.info("[kb] rerank 已启用: model={} baseUrl={}",
+                    retrieval.getRerankModel(), retrieval.getRerankBaseUrl());
+            return new DashScopeRerankService(properties, objectMapper, metrics);
+        }
+        if (retrieval.isRerankEnabled()) {
+            log.warn("[kb] rerank 已开启但未配置 API Key,降级为 no-op");
+        }
         return new NoOpRerankService();
     }
 }

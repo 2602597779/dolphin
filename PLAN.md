@@ -213,6 +213,20 @@ Dolphin = 云服务工单多智能体系统（Spring Boot 3.5 + Spring AI 1.0 + 
 
 **完成标准**：制造缺失/孤儿/未标记漂移后能被发现并修复；关键词召回不再命中草稿；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 440 用例 0 失败；D6 PASS）
 
+### 阶段 3.10：真实 rerank 接入（百炼 DashScope，约 0.5 天）
+
+**业务目标**：把 `RerankService` 从 no-op 升级为可用的真实重排，参考 smalldolphin 的 `BailianRerankService` / `LumosBailianRerankProcessor` 结构，同时保证离线环境行为不变。
+
+任务拆解：
+- [x] T3.71 `DashScopeRerankService`：JDK HttpClient + Jackson 直调百炼 rerank HTTP，模型 `qwen3-rerank`/`gte-rerank-v2`
+- [x] T3.72 结果处理：按 `relevance_score` 降序、`top_n` 截断、`min-relevance-score` 过滤；rerank 分写回 `KnowledgeCandidate`，参与质量闸门与最终排序
+- [x] T3.73 降级：未配 Key/超时/非 2xx/响应不可解析 → RRF 原顺序；`RagConfig` 按「开启且有 Key」选择真实实现，否则 no-op
+- [x] T3.74 配置：`rerank-base-url/path/api-key/model/timeout/min-score`（`DOLPHIN_RERANK_API_KEY` 可独立于模型 Key）
+- [x] T3.75 指标：`latency{channel=rerank}`、`recalled{channel=rerank}`、`rerank{outcome=success|fallback|empty}`
+- [x] T3.76 测试：`DashScopeRerankServiceTest` 5 用例（排序/过滤、HTTP 失败降级、未配 Key 跳过调用、空结果、响应不可解析）
+
+**完成标准**：真实重排可配置启用；任何异常都不阻断检索；离线默认行为与 no-op 一致；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 445 用例 0 失败；D6 PASS；live 效果待 Key）
+
 ## 第二梯队（有余力再做，不影响主线）
 
 - [x] 阶段 4：工单多轮对话 `POST /api/tickets/{id}/reply`（对话历史进图状态，PENDING 单基于上下文续跑）——业务真实感最大单点
@@ -384,7 +398,8 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（PDF/Word 解析）**：2026-12-09（第二十次会话：完成 **阶段 3.7 PDF/Word 解析**——`DocumentParser` + `DocumentParserRegistry` 按扩展名/MIME 分发；PDFBox 2.0.34 抽取 PDF 文本层（加密/扫描件明确拒绝）；POI 5.4.1 抽取 .docx 段落与表格；新增 `max-upload-bytes` 配置；`DocumentParserTest` 4 用例 + PDF/DOCX 上传集成用例，全量 **423 用例 0 失败**，D6 PASS；README/PLAN 已同步）
 **最后更新（URL 抓取）**：2026-12-09（第二十一次会话：完成 **阶段 3.8 URL 抓取与 HTML 正文提取**——JDK `HttpClient` 手动重定向 + 超时/体积上限；`UrlSafetyValidator` SSRF 防护（回环/私网/链路本地/CGNAT/云元数据/IPv6 ULA，重定向二次校验）；Jsoup 1.18.1 `HtmlContentExtractor` 去导航/脚本/页脚并保留结构；`POST /api/knowledge/sources/url`；V10 来源标题落库并作为草稿标题；`HtmlContentExtractorTest` 2 + `UrlSafetyValidatorTest` 6 + `UrlIngestIntegrationTest` 2 + HTML 解析用例，全量 **434 用例 0 失败**，D6 PASS；README/PLAN 已同步）
 **最后更新（索引一致性巡检）**：2026-12-09（第二十二次会话：完成 **阶段 3.9 索引一致性巡检 + 关键词召回下推**——`VectorStoreInventory` 枚举向量库 ID；对账缺失/孤儿/未标记/模型不一致/残留版本并幂等修复；`GET/POST /admin/index-consistency*` + 定时巡检 + 5 项指标；关键词查询 join `kb_article` 只扫已发布当前版本；新增 5 用例 + 关键词预过滤集成用例；README/PLAN 已同步）
-**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析 + URL 抓取 + 索引一致性已完成。剩余建议：① 真实 rerank 模型接入（百炼/本地 cross-encoder）；② 反馈回流排序（有用率/衰减参与召回加权）；③ 引用粒度到 chunk（偏移/高亮）；④ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑤ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（真实 rerank）**：2026-12-09（第二十三次会话：完成 **阶段 3.10 真实 rerank 接入**——`DashScopeRerankService` 直调百炼 `qwen3-rerank`，topN/最低分过滤，rerank 分参与质量闸门与排序；未配 Key/超时/非 2xx/坏响应降级 RRF 原顺序；`RagConfig` 按开关+Key 选择实现；新增 rerank 指标与 5 用例，全量 **445 用例 0 失败**，D6 PASS；README/PLAN 已同步；live 效果待 Key）
+**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析 + URL 抓取 + 索引一致性 + 真实 rerank 已完成。剩余建议：① 反馈回流排序（有用率/衰减参与召回加权）；② 引用粒度到 chunk（偏移/高亮，并借鉴 smalldolphin 的 URL 去重/流式截断）；③ 审核通知与内容时效治理；④ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑤ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

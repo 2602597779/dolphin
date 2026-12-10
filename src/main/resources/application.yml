@@ -193,9 +193,17 @@ dolphin:
       keyword-max-terms: ${DOLPHIN_KNOWLEDGE_KEYWORD_MAX_TERMS:12}
       keyword-term-limit: ${DOLPHIN_KNOWLEDGE_KEYWORD_TERM_LIMIT:100}
       rrf-k: ${DOLPHIN_KNOWLEDGE_RRF_K:60}
-      # 默认 no-op;接入真实 rerank 模型后打开
+      # 百炼 DashScope 文本重排:开启且配置 Key 才走真实模型,否则 no-op;
+      # 调用失败/超时自动降级为 RRF 原顺序。注意 Coding Plan Key 可能不覆盖 rerank,
+      # 可单独用 DOLPHIN_RERANK_API_KEY 配普通 DashScope Key。
       rerank-enabled: ${DOLPHIN_KNOWLEDGE_RERANK_ENABLED:false}
       rerank-top-n: ${DOLPHIN_KNOWLEDGE_RERANK_TOP_N:20}
+      rerank-base-url: ${DOLPHIN_KNOWLEDGE_RERANK_BASE_URL:https://dashscope.aliyuncs.com}
+      rerank-path: ${DOLPHIN_KNOWLEDGE_RERANK_PATH:/api/v1/services/rerank/text-rerank/text-rerank}
+      rerank-api-key: ${DOLPHIN_RERANK_API_KEY:${DOLPHIN_API_KEY:}}
+      rerank-model: ${DOLPHIN_KNOWLEDGE_RERANK_MODEL:qwen3-rerank}
+      rerank-timeout-seconds: ${DOLPHIN_KNOWLEDGE_RERANK_TIMEOUT:5}
+      rerank-min-relevance-score: ${DOLPHIN_KNOWLEDGE_RERANK_MIN_SCORE:0.0}
       quality-min-confidence: ${DOLPHIN_KNOWLEDGE_QUALITY_MIN_CONFIDENCE:0.35}
       citation-enabled: ${DOLPHIN_KNOWLEDGE_CITATION_ENABLED:true}
 

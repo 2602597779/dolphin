@@ -8,5 +8,14 @@ package com.dolphin.ticket.rag;
  */
 public record KnowledgeCandidate(String chunkId, String articleId, int version, String title,
                                  String headingPath, String text,
-                                 double vectorScore, double keywordScore, double fusedScore) {
+                                 double vectorScore, double keywordScore, double fusedScore,
+                                 double rerankScore) {
+
+    /** 未经过 rerank 的候选(rerankScore=0) */
+    public KnowledgeCandidate(String chunkId, String articleId, int version, String title,
+                              String headingPath, String text,
+                              double vectorScore, double keywordScore, double fusedScore) {
+        this(chunkId, articleId, version, title, headingPath, text,
+                vectorScore, keywordScore, fusedScore, 0.0);
+    }
 }

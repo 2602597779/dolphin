@@ -347,6 +347,24 @@ public class KnowledgeProperties {
         /** rerank 候选条数上限 */
         private int rerankTopN = 20;
 
+        /** rerank 服务根地址(百炼 DashScope) */
+        private String rerankBaseUrl = "https://dashscope.aliyuncs.com";
+
+        /** rerank 接口路径 */
+        private String rerankPath = "/api/v1/services/rerank/text-rerank/text-rerank";
+
+        /** rerank API Key;空=未配置,自动降级为 no-op */
+        private String rerankApiKey = "";
+
+        /** rerank 模型(qwen3-rerank / gte-rerank-v2) */
+        private String rerankModel = "qwen3-rerank";
+
+        /** rerank 调用超时(秒) */
+        private int rerankTimeoutSeconds = 5;
+
+        /** rerank 最低相关度;低于该值从候选集中剔除 */
+        private double rerankMinRelevanceScore = 0.0;
+
         /** 质量闸门最低置信度;低于该值视为资料不足 */
         private double qualityMinConfidence = 0.35;
 
@@ -423,6 +441,54 @@ public class KnowledgeProperties {
 
         public void setRerankTopN(int rerankTopN) {
             this.rerankTopN = rerankTopN;
+        }
+
+        public String getRerankBaseUrl() {
+            return rerankBaseUrl;
+        }
+
+        public void setRerankBaseUrl(String rerankBaseUrl) {
+            this.rerankBaseUrl = rerankBaseUrl;
+        }
+
+        public String getRerankPath() {
+            return rerankPath;
+        }
+
+        public void setRerankPath(String rerankPath) {
+            this.rerankPath = rerankPath;
+        }
+
+        public String getRerankApiKey() {
+            return rerankApiKey;
+        }
+
+        public void setRerankApiKey(String rerankApiKey) {
+            this.rerankApiKey = rerankApiKey;
+        }
+
+        public String getRerankModel() {
+            return rerankModel;
+        }
+
+        public void setRerankModel(String rerankModel) {
+            this.rerankModel = rerankModel;
+        }
+
+        public int getRerankTimeoutSeconds() {
+            return rerankTimeoutSeconds;
+        }
+
+        public void setRerankTimeoutSeconds(int rerankTimeoutSeconds) {
+            this.rerankTimeoutSeconds = rerankTimeoutSeconds;
+        }
+
+        public double getRerankMinRelevanceScore() {
+            return rerankMinRelevanceScore;
+        }
+
+        public void setRerankMinRelevanceScore(double rerankMinRelevanceScore) {
+            this.rerankMinRelevanceScore = rerankMinRelevanceScore;
         }
 
         public double getQualityMinConfidence() {

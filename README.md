@@ -774,11 +774,20 @@ POST /api/knowledge/admin/index-consistency/repair    # KNOWLEDGE_MANAGE 巡检�
 ```
 
 - **混合召回**：`KeywordKnowledgeSearcher` 补足产品名/错误码/专有名词；关键词查询在 SQL 层只扫「已发布文章的当前发布版本」（join `kb_article`），草稿/历史版本不进入候选集；两路结果用 `ReciprocalRankFusion`（k=60）融合，同一 chunk 在多路靠前时分数更高。
-- **rerank 抽象**：`RerankService` + 默认 `NoOpRerankService`，接入百炼/本地 cross-encoder 时新增 Bean 即可，检索器不改。
+- **rerank**：`RerankService` 抽象；开启且配置 Key 时走 `DashScopeRerankService`（百炼 `qwen3-rerank` / `gte-rerank-v2`，JDK HttpClient 直调，topN + 最低相关度过滤），否则 `NoOpRerankService`。调用失败/超时/未配 Key 一律降级为 RRF 原顺序，不阻断检索；rerank 分参与质量闸门与最终排序。
 - **质量闸门**：`KnowledgeQualityGate` 取最高相关度（向量相似度与关键词命中率的较大值）并做条数加成；低于 `dolphin.knowledge.retrieval.quality-min-confidence` 时明确告知资料不足，避免弱相关片段诱发幻觉。
 - **引用后处理**：`CitationPostProcessor` 给上下文编号，答案末尾追加「参考文档」；已有该章节不重复追加。
-- **指标**：`dolphin.knowledge.retrieval.latency/recalled/filtered/requests`，按 channel（vector/keyword/total）与过滤原因（version/tenant/acl）分标签。
+- **指标**：`dolphin.knowledge.retrieval.latency/recalled/filtered/requests`，按 channel（vector/keyword/rerank/total）与过滤原因（version/tenant/acl）分标签；rerank 另记 `dolphin.knowledge.retrieval.rerank{outcome=success|fallback|empty}`。
 - **评测集**：`src/test/resources/knowledge/eval-set.jsonl` 20 条「问题 → 期望文章」，`KnowledgeRetrievalEvalTest` 计算 recall@3，阈值 0.80 防退化。
+
+启用真实 rerank（百炼 DashScope）：
+
+```bash
+DOLPHIN_KNOWLEDGE_RERANK_ENABLED=true \
+DOLPHIN_RERANK_API_KEY=<DashScope Key> \
+DOLPHIN_KNOWLEDGE_RERANK_MODEL=qwen3-rerank \
+DOLPHIN_KNOWLEDGE_RERANK_MIN_SCORE=0.1
+```
 
 **索引一致性巡检**
 
@@ -792,7 +801,7 @@ POST /api/knowledge/admin/index-consistency/repair    # KNOWLEDGE_MANAGE 巡检�
 
 默认每小时巡检一次并自动修复（`dolphin.knowledge.consistency.*`），也可手动走只读/修复接口。指标：`dolphin.knowledge.index.missing/orphan/unindexed/model_mismatch/stale_ledger` 与 `dolphin.knowledge.index.repairs{type=reindex|orphan}`。修复是幂等的（按 chunkId 覆盖写、按 ID 精确删），结构性问题（发布版本记录缺失/无 chunk）只报告不猜测修复。
 
-> 边界：支持文本/Markdown 粘贴、.txt/.md/.pdf/.docx 上传与 http/https URL 抓取；不做 PDF 扫描件 OCR、旧版 .doc；SSRF 防护是抓取前解析校验，仍存在 DNS rebinding 窗口（生产应固定解析结果或走统一出口代理）；发布与向量写入不是同一事务，靠一致性巡检做最终收敛（生产可再引入 outbox/重试队列）；rerank 是接口 + no-op 默认实现，未接真实重排模型；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean 并实现 `VectorStoreInventory`。
+> 边界：支持文本/Markdown 粘贴、.txt/.md/.pdf/.docx 上传与 http/https URL 抓取；不做 PDF 扫描件 OCR、旧版 .doc；SSRF 防护是抓取前解析校验，仍存在 DNS rebinding 窗口（生产应固定解析结果或走统一出口代理）；发布与向量写入不是同一事务，靠一致性巡检做最终收敛（生产可再引入 outbox/重试队列）；rerank 已接百炼 DashScope，但默认关闭（`dolphin.knowledge.retrieval.rerank-enabled`），且 Coding Plan Key 可能不覆盖 rerank，可用 `DOLPHIN_RERANK_API_KEY` 单独配置；真实效果需有 Key 的环境做 live 验证；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean 并实现 `VectorStoreInventory`。
 
 ### 结单后异步质检
 

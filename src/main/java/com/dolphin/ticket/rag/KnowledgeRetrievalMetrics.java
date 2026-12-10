@@ -21,9 +21,14 @@ public class KnowledgeRetrievalMetrics {
     private final Timer vectorLatency;
     private final Timer keywordLatency;
     private final Timer totalLatency;
+    private final Timer rerankLatency;
     private final DistributionSummary vectorRecalled;
     private final DistributionSummary keywordRecalled;
     private final DistributionSummary fusedRecalled;
+    private final DistributionSummary rerankRecalled;
+    private final Counter rerankSuccess;
+    private final Counter rerankFallback;
+    private final Counter rerankEmpty;
     private final Counter hitCounter;
     private final Counter missCounter;
     private final Counter filteredVersion;
@@ -44,6 +49,16 @@ public class KnowledgeRetrievalMetrics {
                 .tag("channel", "keyword").register(registry);
         this.fusedRecalled = DistributionSummary.builder("dolphin.knowledge.retrieval.recalled")
                 .tag("channel", "fused").register(registry);
+        this.rerankLatency = Timer.builder("dolphin.knowledge.retrieval.latency")
+                .tag("channel", "rerank").register(registry);
+        this.rerankRecalled = DistributionSummary.builder("dolphin.knowledge.retrieval.recalled")
+                .tag("channel", "rerank").register(registry);
+        this.rerankSuccess = Counter.builder("dolphin.knowledge.retrieval.rerank")
+                .tag("outcome", "success").register(registry);
+        this.rerankFallback = Counter.builder("dolphin.knowledge.retrieval.rerank")
+                .tag("outcome", "fallback").register(registry);
+        this.rerankEmpty = Counter.builder("dolphin.knowledge.retrieval.rerank")
+                .tag("outcome", "empty").register(registry);
         this.hitCounter = Counter.builder("dolphin.knowledge.retrieval.requests")
                 .tag("outcome", "hit").register(registry);
         this.missCounter = Counter.builder("dolphin.knowledge.retrieval.requests")
@@ -70,6 +85,17 @@ public class KnowledgeRetrievalMetrics {
 
     public void recordFused(int recalled) {
         fusedRecalled.record(recalled);
+    }
+
+    /** outcome: success=真实重排返回, fallback=降级原顺序, empty=重排后无候选 */
+    public void recordRerank(int recalled, long nanos, String outcome) {
+        rerankLatency.record(nanos, TimeUnit.NANOSECONDS);
+        rerankRecalled.record(recalled);
+        switch (outcome) {
+            case "success" -> rerankSuccess.increment();
+            case "empty" -> rerankEmpty.increment();
+            default -> rerankFallback.increment();
+        }
     }
 
     public void recordTotal(long nanos, boolean hit) {

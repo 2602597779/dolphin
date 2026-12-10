@@ -230,7 +230,8 @@ public class TicketRetriever {
             String title = candidate.title() == null ? article.getTitle() : candidate.title();
             String headingPath = candidate.headingPath() == null ? "" : candidate.headingPath();
             String text = candidate.text() == null ? "" : candidate.text();
-            double relevance = Math.max(candidate.vectorScore(), candidate.keywordScore());
+            double relevance = Math.max(candidate.rerankScore(),
+                    Math.max(candidate.vectorScore(), candidate.keywordScore()));
             hits.add(new KnowledgeHit(article.getId(), candidate.version(), title, headingPath,
                     snippet(text), relevance, candidate.fusedScore()));
             if (hits.size() >= topK) {
