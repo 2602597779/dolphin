@@ -9,19 +9,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CitationPostProcessorTest {
 
     private static final TicketRetriever.KnowledgeHit HIT =
-            new TicketRetriever.KnowledgeHit("kb-ecs", 1, "ECS 重置密码", "密码",
-                    "片段", 0.9, 0.03);
+            new TicketRetriever.KnowledgeHit("kb-ecs", 1, "kb:kb-ecs:v1:0", 0,
+                    "ECS 重置密码", "密码", "片段", 0.9, 0.03);
 
     private static final TicketRetriever.KnowledgeHit HIT2 =
-            new TicketRetriever.KnowledgeHit("kb-rds", 1, "RDS 备份策略", "备份",
-                    "片段2", 0.8, 0.02);
+            new TicketRetriever.KnowledgeHit("kb-rds", 1, "kb:kb-rds:v1:1", 1,
+                    "RDS 备份策略", "备份", "片段2", 0.8, 0.02);
 
     @Test
     void appendsReferenceSection() {
         String answer = CitationPostProcessor.appendReferences("先重启实例[1]。", List.of(HIT));
 
         assertThat(answer).contains("### 参考文档");
-        assertThat(answer).contains("1. ECS 重置密码 / 密码（kb-ecs）");
+        assertThat(answer).contains("1. ECS 重置密码 / 密码（kb-ecs#chunk-0）");
     }
 
     @Test
@@ -39,7 +39,7 @@ class CitationPostProcessorTest {
     @Test
     void promptContextIsNumbered() {
         assertThat(CitationPostProcessor.formatForPrompt(2, HIT))
-                .isEqualTo("[2] ECS 重置密码 / 密码\n片段");
+                .isEqualTo("[2] ECS 重置密码 / 密码（片段 0）\n片段");
     }
 
     @Test
@@ -49,7 +49,7 @@ class CitationPostProcessorTest {
 
         assertThat(answer).contains("先重启实例<sup>[2]</sup>。");
         assertThat(answer).contains("### 参考文档");
-        assertThat(answer).contains("1. RDS 备份策略 / 备份（kb-rds）");
+        assertThat(answer).contains("1. RDS 备份策略 / 备份（kb-rds#chunk-1）");
         assertThat(answer).doesNotContain("ECS 重置密码");
         assertThat(answer).doesNotContain("<cite:");
     }

@@ -242,6 +242,19 @@ Dolphin = 云服务工单多智能体系统（Spring Boot 3.5 + Spring AI 1.0 + 
 
 **完成标准**：cite 标签正确渲染且参考文档只列被引文章；差评文章排序因子 <1 但不改变质量闸门；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 458 用例 0 失败；D6 PASS）
 
+### 阶段 3.12：chunk 级引用定位（约 0.5 天）
+
+**业务目标**：引用从「文章级」细化到「文章 + 片段」，检索 API 与参考文档都能定位到具体 chunk，便于前端高亮；不引入未落库的字符偏移。
+
+任务拆解：
+- [x] T3.91 `KnowledgeHit` 增加 `chunkId/chunkIndex`；检索结果与 JSON API 直接暴露
+- [x] T3.92 `TicketRetriever` 从 chunkId（`kb:article:vN:index`）解析片段序号，上下文格式带 `·片段N`
+- [x] T3.93 `CitationPostProcessor` 提示上下文带「（片段 N）」，参考文档输出 `articleId#chunk-N`
+- [x] T3.94 索引元数据补 `chunkIndex`，便于后续前端/调试定位
+- [x] T3.95 测试：`TicketRetrieverChunkLocatorTest` 2 用例 + cite/quality gate 适配
+
+**完成标准**：参考文档与检索结果能定位到具体 chunk；无 chunkId 时行为不变；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 460 用例 0 失败；D6 PASS）
+
 ## 第二梯队（有余力再做，不影响主线）
 
 - [x] 阶段 4：工单多轮对话 `POST /api/tickets/{id}/reply`（对话历史进图状态，PENDING 单基于上下文续跑）——业务真实感最大单点
@@ -415,7 +428,8 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（索引一致性巡检）**：2026-12-09（第二十二次会话：完成 **阶段 3.9 索引一致性巡检 + 关键词召回下推**——`VectorStoreInventory` 枚举向量库 ID；对账缺失/孤儿/未标记/模型不一致/残留版本并幂等修复；`GET/POST /admin/index-consistency*` + 定时巡检 + 5 项指标；关键词查询 join `kb_article` 只扫已发布当前版本；新增 5 用例 + 关键词预过滤集成用例；README/PLAN 已同步）
 **最后更新（真实 rerank）**：2026-12-09（第二十三次会话：完成 **阶段 3.10 真实 rerank 接入**——`DashScopeRerankService` 直调百炼 `qwen3-rerank`，topN/最低分过滤，rerank 分参与质量闸门与排序；未配 Key/超时/非 2xx/坏响应降级 RRF 原顺序；`RagConfig` 按开关+Key 选择实现；新增 rerank 指标与 5 用例，全量 **445 用例 0 失败**，D6 PASS；README/PLAN 已同步；live 效果待 Key）
 **最后更新（引用升级 + 反馈回流）**：2026-12-09（第二十四次会话：完成 **阶段 3.11 引用后处理升级 + 反馈回流排序**——`<cite:doc_N>` 渲染/去重/流式截断/只列被引文章；`KnowledgeFeedbackRanker` 贝叶斯平滑 + 最小样本 + 因子上下限，`TicketRetriever` 按「基础分×因子」重排且不改质量闸门；新增 cite 8 用例、ranker 5 用例、排序 3 用例 + 生命周期集成用例，全量 **458 用例 0 失败**，D6 PASS；README/PLAN 已同步）
-**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析 + URL 抓取 + 索引一致性 + 真实 rerank + 引用升级 + 反馈回流已完成。剩余建议：① 引用粒度到 chunk（偏移/高亮；smalldolphin 也只到文档级）；② 审核通知与内容时效治理；③ ACL 前置过滤；④ 知识缺口分析；⑤ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑥ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（chunk 级引用定位）**：2026-12-09（第二十五次会话：完成 **阶段 3.12 chunk 级引用定位**——`KnowledgeHit` 带 `chunkId/chunkIndex`；上下文/参考文档定位到 `articleId#chunk-N`；索引元数据补 `chunkIndex`；新增 `TicketRetrieverChunkLocatorTest` 2 用例，全量 **460 用例 0 失败**，D6 PASS；README/PLAN 已同步；字符偏移未落库，暂不提供）
+**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析 + URL 抓取 + 索引一致性 + 真实 rerank + 引用升级 + 反馈回流 + chunk 级定位已完成。剩余建议：① 审核通知与内容时效治理；② ACL 前置过滤；③ 知识缺口分析；④ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑤ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

@@ -36,6 +36,6 @@ class KnowledgeQualityGateTest {
     }
 
     private static TicketRetriever.KnowledgeHit hit(double score) {
-        return new TicketRetriever.KnowledgeHit("kb-1", 1, "标题", "", "片段", score, 0.01);
+        return new TicketRetriever.KnowledgeHit("kb-1", 1, null, -1, "标题", "", "片段", score, 0.01);
     }
 }

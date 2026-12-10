@@ -37,7 +37,8 @@ public final class CitationPostProcessor {
     public static String formatForPrompt(int index, TicketRetriever.KnowledgeHit hit) {
         String heading = hit.headingPath() == null || hit.headingPath().isBlank()
                 ? "" : " / " + hit.headingPath();
-        return "[" + index + "] " + hit.title() + heading + "\n" + hit.snippet();
+        String locator = hit.chunkIndex() < 0 ? "" : "（片段 " + hit.chunkIndex() + "）";
+        return "[" + index + "] " + hit.title() + heading + locator + "\n" + hit.snippet();
     }
 
     /** 提示词里的引用格式约定 */
@@ -94,7 +95,11 @@ public final class CitationPostProcessor {
             if (hit.headingPath() != null && !hit.headingPath().isBlank()) {
                 sb.append(" / ").append(hit.headingPath());
             }
-            sb.append("（").append(hit.articleId()).append("）\n");
+            sb.append("（").append(hit.articleId());
+            if (hit.chunkIndex() >= 0) {
+                sb.append("#chunk-").append(hit.chunkIndex());
+            }
+            sb.append("）\n");
         }
         return sb.toString();
     }

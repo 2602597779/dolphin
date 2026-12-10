@@ -776,7 +776,7 @@ POST /api/knowledge/admin/index-consistency/repair    # KNOWLEDGE_MANAGE 巡检�
 - **混合召回**：`KeywordKnowledgeSearcher` 补足产品名/错误码/专有名词；关键词查询在 SQL 层只扫「已发布文章的当前发布版本」（join `kb_article`），草稿/历史版本不进入候选集；两路结果用 `ReciprocalRankFusion`（k=60）融合，同一 chunk 在多路靠前时分数更高。
 - **rerank**：`RerankService` 抽象；开启且配置 Key 时走 `DashScopeRerankService`（百炼 `qwen3-rerank` / `gte-rerank-v2`，JDK HttpClient 直调，topN + 最低相关度过滤），否则 `NoOpRerankService`。调用失败/超时/未配 Key 一律降级为 RRF 原顺序，不阻断检索；rerank 分参与质量闸门与最终排序。
 - **质量闸门**：`KnowledgeQualityGate` 取最高相关度（向量相似度与关键词命中率的较大值）并做条数加成；低于 `dolphin.knowledge.retrieval.quality-min-confidence` 时明确告知资料不足，避免弱相关片段诱发幻觉。
-- **引用后处理**：`CitationPostProcessor` 把模型输出的 `<cite:doc_N>` 渲染为 `<sup>[n]</sup>`，编号按文章去重；最终帧只列**实际被引用**的文章，模型未输出 cite 标签时退回列出全部召回文章；流式非最终帧会截断末尾不完整的 `<cite:` 片段，避免半截标签。已有「参考文档」章节不重复追加。
+- **引用后处理**：`CitationPostProcessor` 把模型输出的 `<cite:doc_N>` 渲染为 `<sup>[n]</sup>`，编号按文章去重；最终帧只列**实际被引用**的文章，模型未输出 cite 标签时退回列出全部召回文章；流式非最终帧会截断末尾不完整的 `<cite:` 片段，避免半截标签。已有「参考文档」章节不重复追加。`KnowledgeHit` 带 `chunkId/chunkIndex`，上下文与参考文档定位到具体片段（`kb-xxx#chunk-2`），检索 API 也直接返回该定位信息，前端可据此高亮对应 chunk；字符偏移未落库，暂不提供精确到字符的 range。
 - **指标**：`dolphin.knowledge.retrieval.latency/recalled/filtered/requests`，按 channel（vector/keyword/rerank/total）与过滤原因（version/tenant/acl）分标签；rerank 另记 `dolphin.knowledge.retrieval.rerank{outcome=success|fallback|empty}`，反馈加权记 `dolphin.knowledge.retrieval.feedback{outcome=adjusted}`。
 - **反馈回流排序**：`KnowledgeFeedbackRanker` 批量聚合候选文章的有用率，用贝叶斯平滑 `(helpful + priorWeight×priorRate)/(samples+priorWeight)` 得到排序因子，夹在 `[minFactor, maxFactor]`；样本低于 `feedback-min-samples` 不参与。因子只小幅调整「rerank 分（未启用时用 RRF 分）× 因子」的顺序，**不改变质量闸门**，避免一条差评让文章直接沉底。
 - **评测集**：`src/test/resources/knowledge/eval-set.jsonl` 20 条「问题 → 期望文章」，`KnowledgeRetrievalEvalTest` 计算 recall@3，阈值 0.80 防退化。

@@ -58,6 +58,7 @@ public class KnowledgeIndexer {
                                 "version", String.valueOf(version.getVersion()),
                                 "tenantId", article.getTenantId() == null ? "GLOBAL" : article.getTenantId(),
                                 "title", version.getTitle(),
+                                "chunkIndex", String.valueOf(chunk.getChunkIndex()),
                                 "headingPath", chunk.getHeadingPath() == null ? "" : chunk.getHeadingPath(),
                                 "status", KbArticleEntity.STATUS_PUBLISHED,
                                 "visibility", article.getVisibility()))

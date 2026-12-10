@@ -63,9 +63,9 @@ public class TicketRetriever {
         this.properties = properties;
     }
 
-    /** 检索命中:文章/版本/标题/标题路径/片段/相关度 */
-    public record KnowledgeHit(String articleId, int version, String title,
-                               String headingPath, String snippet,
+    /** 检索命中:文章/版本/chunk 定位/标题/标题路径/片段/相关度 */
+    public record KnowledgeHit(String articleId, int version, String chunkId, int chunkIndex,
+                               String title, String headingPath, String snippet,
                                double score, double fusedScore) {
     }
 
@@ -240,7 +240,8 @@ public class TicketRetriever {
             String text = candidate.text() == null ? "" : candidate.text();
             double relevance = Math.max(candidate.rerankScore(),
                     Math.max(candidate.vectorScore(), candidate.keywordScore()));
-            hits.add(new KnowledgeHit(article.getId(), candidate.version(), title, headingPath,
+            hits.add(new KnowledgeHit(article.getId(), candidate.version(), candidate.chunkId(),
+                    chunkIndexOf(candidate.chunkId()), title, headingPath,
                     snippet(text), relevance, candidate.fusedScore()));
             if (hits.size() >= topK) {
                 break;
@@ -280,8 +281,25 @@ public class TicketRetriever {
     /** 拼给模型的单条上下文(带编号,便于引用后处理) */
     public static String format(int index, KnowledgeHit hit) {
         String heading = hit.headingPath().isBlank() ? "" : " / " + hit.headingPath();
-        return "[" + index + "] [知识#" + hit.articleId() + " v" + hit.version() + " "
-                + hit.title() + heading + "] " + hit.snippet();
+        String locator = hit.chunkIndex() < 0 ? "" : " ·片段" + hit.chunkIndex();
+        return "[" + index + "] [知识#" + hit.articleId() + " v" + hit.version() + locator
+                + " " + hit.title() + heading + "] " + hit.snippet();
+    }
+
+    /** 从 chunkId（kb:article:vN:index）提取片段序号;无法解析返回 -1 */
+    static int chunkIndexOf(String chunkId) {
+        if (chunkId == null || chunkId.isBlank()) {
+            return -1;
+        }
+        int separator = chunkId.lastIndexOf(':');
+        if (separator < 0 || separator == chunkId.length() - 1) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(chunkId.substring(separator + 1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private static String snippet(String text) {
