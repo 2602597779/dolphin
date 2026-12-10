@@ -775,7 +775,7 @@ POST /api/knowledge/articles/{id}/refresh-review      # KNOWLEDGE_MANAGE 复审�
   → 质量闸门(最高相关度 < 阈值 → 资料不足) → 编号引用 + 参考文档
 ```
 
-- **混合召回**：`KeywordKnowledgeSearcher` 补足产品名/错误码/专有名词；关键词查询在 SQL 层只扫「已发布文章的当前发布版本」（join `kb_article`），草稿/历史版本不进入候选集；两路结果用 `ReciprocalRankFusion`（k=60）融合，同一 chunk 在多路靠前时分数更高。
+- **混合召回**：`KeywordKnowledgeSearcher` 补足产品名/错误码/专有名词；关键词查询在 SQL 层只扫「已发布文章的当前发布版本」（join `kb_article`），并下推租户/全局条件（客户只扫 GLOBAL + 本租户；系统视角只扫 GLOBAL），草稿/历史版本/跨租户内容不进入候选集；向量召回同时用 metadata filter 做同样的前置过滤。两路结果用 `ReciprocalRankFusion`（k=60）融合，同一 chunk 在多路靠前时分数更高。注意：**RESTRICTED 的角色/用户/团队 ACL 仍是召回后的行级裁决**，前置过滤只缩小候选集，不替代 ACL。
 - **rerank**：`RerankService` 抽象；开启且配置 Key 时走 `DashScopeRerankService`（百炼 `qwen3-rerank` / `gte-rerank-v2`，JDK HttpClient 直调，topN + 最低相关度过滤），否则 `NoOpRerankService`。调用失败/超时/未配 Key 一律降级为 RRF 原顺序，不阻断检索；rerank 分参与质量闸门与最终排序。
 - **质量闸门**：`KnowledgeQualityGate` 取最高相关度（向量相似度与关键词命中率的较大值）并做条数加成；低于 `dolphin.knowledge.retrieval.quality-min-confidence` 时明确告知资料不足，避免弱相关片段诱发幻觉。
 - **引用后处理**：`CitationPostProcessor` 把模型输出的 `<cite:doc_N>` 渲染为 `<sup>[n]</sup>`，编号按文章去重；最终帧只列**实际被引用**的文章，模型未输出 cite 标签时退回列出全部召回文章；流式非最终帧会截断末尾不完整的 `<cite:` 片段，避免半截标签。已有「参考文档」章节不重复追加。`KnowledgeHit` 带 `chunkId/chunkIndex`，上下文与参考文档定位到具体片段（`kb-xxx#chunk-2`），检索 API 也直接返回该定位信息，前端可据此高亮对应 chunk；字符偏移未落库，暂不提供精确到字符的 range。

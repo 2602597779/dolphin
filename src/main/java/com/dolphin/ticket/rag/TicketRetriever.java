@@ -12,6 +12,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.Filter;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -118,13 +120,17 @@ public class TicketRetriever {
         long start = System.nanoTime();
         KnowledgeProperties.Retrieval config = properties.getRetrieval();
 
-        // 1. 向量召回
+        // 1. 向量召回(租户/全局条件下推到向量库 metadata filter)
         long vectorStart = System.nanoTime();
-        List<Document> docs = vectorStore.similaritySearch(SearchRequest.builder()
+        SearchRequest.Builder searchRequest = SearchRequest.builder()
                 .query(query)
                 .topK(oversampleTopK(topK, config))
-                .similarityThreshold(config.getVectorSimilarityThreshold())
-                .build());
+                .similarityThreshold(config.getVectorSimilarityThreshold());
+        Filter.Expression prefilter = vectorFilter(principal, globalOnly);
+        if (prefilter != null) {
+            searchRequest.filterExpression(prefilter);
+        }
+        List<Document> docs = vectorStore.similaritySearch(searchRequest.build());
         List<Document> vectorDocs = docs == null ? List.of() : docs;
         metrics.recordVector(vectorDocs.size(), System.nanoTime() - vectorStart);
 
@@ -133,7 +139,8 @@ public class TicketRetriever {
         if (config.isHybridEnabled()) {
             long keywordStart = System.nanoTime();
             try {
-                keywordHits = keywordSearcher.search(query);
+                String keywordTenant = principal.isCustomer() ? principal.tenantId() : null;
+                keywordHits = keywordSearcher.search(query, keywordTenant, globalOnly);
             } catch (Exception e) {
                 log.warn("[kb] 关键词召回失败,降级为纯向量检索: {}", e.getMessage());
             }
@@ -271,6 +278,35 @@ public class TicketRetriever {
 
     private static double rankingScore(KnowledgeCandidate candidate) {
         return candidate.rerankScore() > 0 ? candidate.rerankScore() : candidate.fusedScore();
+    }
+
+    /**
+     * 向量召回前置过滤:把「全局/租户」条件下推到向量库 metadata。
+     *
+     * <ul>
+     *   <li>系统内部(globalOnly):只取 GLOBAL;</li>
+     *   <li>客户:取 GLOBAL + 本租户,并保留全局受限文档(tenantId=GLOBAL 且 RESTRICTED)
+     *       让 ACL 做最终裁决;</li>
+     *   <li>运营:可能跨租户访问 RESTRICTED,不做租户前置过滤,只靠后置 ACL。</li>
+     * </ul>
+     */
+    static Filter.Expression vectorFilter(Principal principal, boolean globalOnly) {
+        FilterExpressionBuilder builder = new FilterExpressionBuilder();
+        if (globalOnly || principal == null || principal.isSystem()) {
+            return builder.eq("visibility", KbArticleEntity.VISIBILITY_GLOBAL).build();
+        }
+        if (!principal.isCustomer()) {
+            return null;
+        }
+        String tenantId = principal.tenantId() == null ? "" : principal.tenantId();
+        return builder.or(
+                builder.eq("visibility", KbArticleEntity.VISIBILITY_GLOBAL),
+                builder.or(
+                        builder.eq("tenantId", tenantId),
+                        builder.and(
+                                builder.eq("tenantId", "GLOBAL"),
+                                builder.eq("visibility", KbArticleEntity.VISIBILITY_RESTRICTED))))
+                .build();
     }
 
     private static int oversampleTopK(int topK, KnowledgeProperties.Retrieval config) {

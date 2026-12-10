@@ -40,4 +40,29 @@ public interface KbChunkRepository extends JpaRepository<KbChunkEntity, Long> {
             + "order by c.article_id asc, c.chunk_index asc",
             nativeQuery = true)
     List<KbChunkEntity> searchByTerm(String pattern, Pageable pageable);
+
+    /**
+     * 关键词召回(租户前置过滤):GLOBAL 或本租户;全局受限文档(tenant_id 为空)
+     * 也保留在候选集,由 ACL 行级裁决。
+     */
+    @Query(value = "select c.* from kb_chunk c "
+            + "join kb_article a on a.id = c.article_id "
+            + "where a.status = 'PUBLISHED' and a.published_version is not null "
+            + "and c.version = a.published_version "
+            + "and (a.visibility = 'GLOBAL' or a.tenant_id = ?2 "
+            + "or (a.visibility = 'RESTRICTED' and a.tenant_id is null)) "
+            + "and lower(cast(c.chunk_text as varchar)) like ?1 escape '\\' "
+            + "order by c.article_id asc, c.chunk_index asc",
+            nativeQuery = true)
+    List<KbChunkEntity> searchByTermForTenant(String pattern, String tenantId, Pageable pageable);
+
+    /** 关键词召回(全局视角):仅 GLOBAL 文档 */
+    @Query(value = "select c.* from kb_chunk c "
+            + "join kb_article a on a.id = c.article_id "
+            + "where a.status = 'PUBLISHED' and a.published_version is not null "
+            + "and c.version = a.published_version and a.visibility = 'GLOBAL' "
+            + "and lower(cast(c.chunk_text as varchar)) like ?1 escape '\\' "
+            + "order by c.article_id asc, c.chunk_index asc",
+            nativeQuery = true)
+    List<KbChunkEntity> searchByTermGlobal(String pattern, Pageable pageable);
 }

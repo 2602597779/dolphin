@@ -43,6 +43,14 @@ public class KeywordKnowledgeSearcher {
     }
 
     public List<KeywordHit> search(String query) {
+        return search(query, null, false);
+    }
+
+    /**
+     * @param tenantId   客户租户;null=运营视角(不做租户前置过滤)
+     * @param globalOnly 系统内部视角:只召回 GLOBAL 文档
+     */
+    public List<KeywordHit> search(String query, String tenantId, boolean globalOnly) {
         KnowledgeProperties.Retrieval config = properties.getRetrieval();
         List<String> terms = tokenize(query, config.getKeywordMaxTerms());
         if (terms.isEmpty()) {
@@ -52,7 +60,7 @@ public class KeywordKnowledgeSearcher {
         Map<String, KbChunkEntity> chunks = new LinkedHashMap<>();
         Map<String, Integer> matched = new LinkedHashMap<>();
         for (String term : terms) {
-            List<KbChunkEntity> rows = chunkRepository.searchByTerm(likePattern(term),
+            List<KbChunkEntity> rows = queryRows(likePattern(term), tenantId, globalOnly,
                     PageRequest.of(0, termLimit));
             for (KbChunkEntity row : rows) {
                 chunks.putIfAbsent(row.getChunkId(), row);
@@ -70,6 +78,17 @@ public class KeywordKnowledgeSearcher {
                         .thenComparingInt(hit -> hit.chunk().getChunkIndex()))
                 .limit(Math.max(1, config.getKeywordTopK()))
                 .toList();
+    }
+
+    private List<KbChunkEntity> queryRows(String pattern, String tenantId, boolean globalOnly,
+                                          PageRequest page) {
+        if (globalOnly) {
+            return chunkRepository.searchByTermGlobal(pattern, page);
+        }
+        if (tenantId != null && !tenantId.isBlank()) {
+            return chunkRepository.searchByTermForTenant(pattern, tenantId, page);
+        }
+        return chunkRepository.searchByTerm(pattern, page);
     }
 
     /** 转义 LIKE 通配符,避免用户输入 {@code %} / {@code _} 扩大匹配范围 */
