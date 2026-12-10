@@ -44,12 +44,14 @@ public class TicketRetriever {
     private final RerankService rerankService;
     private final KnowledgeQualityGate qualityGate;
     private final KnowledgeRetrievalMetrics metrics;
+    private final KnowledgeFeedbackRanker feedbackRanker;
     private final KnowledgeProperties properties;
 
     public TicketRetriever(VectorStore vectorStore, KbArticleRepository articleRepository,
                            KnowledgeAclService aclService, KeywordKnowledgeSearcher keywordSearcher,
                            RerankService rerankService, KnowledgeQualityGate qualityGate,
-                           KnowledgeRetrievalMetrics metrics, KnowledgeProperties properties) {
+                           KnowledgeRetrievalMetrics metrics, KnowledgeFeedbackRanker feedbackRanker,
+                           KnowledgeProperties properties) {
         this.vectorStore = vectorStore;
         this.articleRepository = articleRepository;
         this.aclService = aclService;
@@ -57,6 +59,7 @@ public class TicketRetriever {
         this.rerankService = rerankService;
         this.qualityGate = qualityGate;
         this.metrics = metrics;
+        this.feedbackRanker = feedbackRanker;
         this.properties = properties;
     }
 
@@ -202,9 +205,14 @@ public class TicketRetriever {
                 .forEach(article -> articles.put(article.getId(), article));
         Map<String, List<KbAclEntryEntity>> acl = aclService.loadAcl(articleIds);
 
+        // 反馈回流:有用率只调整顺序,不改变质量闸门
+        Map<String, Double> feedbackFactors = feedbackRanker.factors(articleIds);
+        metrics.recordFeedbackAdjusted(feedbackFactors.size());
+        List<KnowledgeCandidate> ordered = orderByFeedback(candidates, feedbackFactors);
+
         Set<String> seenArticles = new HashSet<>();
         List<KnowledgeHit> hits = new ArrayList<>();
-        for (KnowledgeCandidate candidate : candidates) {
+        for (KnowledgeCandidate candidate : ordered) {
             KbArticleEntity article = articles.get(candidate.articleId());
             if (article == null) {
                 metrics.recordFiltered("missing");
@@ -239,6 +247,29 @@ public class TicketRetriever {
             }
         }
         return hits;
+    }
+
+    /**
+     * 按「基础排序分 × 反馈因子」重排;无反馈因子时保持原顺序。
+     *
+     * <p>基础分优先用 rerank 分(已真实重排时),否则用 RRF 融合分;
+     * 反馈因子只做小幅加权/降权,不应完全覆盖召回相关度。
+     * package 可见便于单测排序边界。
+     */
+    static List<KnowledgeCandidate> orderByFeedback(List<KnowledgeCandidate> candidates,
+                                                    Map<String, Double> factors) {
+        if (candidates == null || candidates.isEmpty() || factors == null || factors.isEmpty()) {
+            return candidates == null ? List.of() : candidates;
+        }
+        List<KnowledgeCandidate> ordered = new ArrayList<>(candidates);
+        ordered.sort(java.util.Comparator.comparingDouble((KnowledgeCandidate candidate) ->
+                        rankingScore(candidate) * factors.getOrDefault(candidate.articleId(), 1.0))
+                .reversed());
+        return ordered;
+    }
+
+    private static double rankingScore(KnowledgeCandidate candidate) {
+        return candidate.rerankScore() > 0 ? candidate.rerankScore() : candidate.fusedScore();
     }
 
     private static int oversampleTopK(int topK, KnowledgeProperties.Retrieval config) {

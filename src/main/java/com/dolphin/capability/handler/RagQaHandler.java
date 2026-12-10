@@ -74,12 +74,13 @@ public class RagQaHandler implements CapabilityHandler {
                     %s
 
                     用户问题:%s
-                    请严格基于资料回答,引用资料时在句末标注对应编号,如 [1]。""".formatted(contextBlock, message))
+                    请严格基于资料回答。%s""".formatted(contextBlock, message,
+                    CitationPostProcessor.citationInstruction()))
                     .call().content(), "rag-qa");
             if (answer == null) {
                 return "知识问答暂时不可用,请稍后再试。";
             }
-            return CitationPostProcessor.appendReferences(answer, hits);
+            return CitationPostProcessor.process(answer, hits, true);
         } catch (Exception e) {
             return "知识问答服务暂时不可用(模型调用失败):" + e.getMessage();
         }

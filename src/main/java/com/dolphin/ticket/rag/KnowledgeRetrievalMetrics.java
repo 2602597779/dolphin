@@ -35,6 +35,7 @@ public class KnowledgeRetrievalMetrics {
     private final Counter filteredTenant;
     private final Counter filteredAcl;
     private final Counter filteredMissing;
+    private final Counter feedbackAdjusted;
 
     public KnowledgeRetrievalMetrics(MeterRegistry registry) {
         this.vectorLatency = Timer.builder("dolphin.knowledge.retrieval.latency")
@@ -71,6 +72,8 @@ public class KnowledgeRetrievalMetrics {
                 .tag("reason", "acl").register(registry);
         this.filteredMissing = Counter.builder("dolphin.knowledge.retrieval.filtered")
                 .tag("reason", "missing").register(registry);
+        this.feedbackAdjusted = Counter.builder("dolphin.knowledge.retrieval.feedback")
+                .tag("outcome", "adjusted").register(registry);
     }
 
     public void recordVector(int recalled, long nanos) {
@@ -104,6 +107,13 @@ public class KnowledgeRetrievalMetrics {
             hitCounter.increment();
         } else {
             missCounter.increment();
+        }
+    }
+
+    /** 本次检索中参与反馈加权排序的文章数 */
+    public void recordFeedbackAdjusted(int articles) {
+        if (articles > 0) {
+            feedbackAdjusted.increment(articles);
         }
     }
 

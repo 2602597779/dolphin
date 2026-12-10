@@ -206,6 +206,14 @@ dolphin:
       rerank-min-relevance-score: ${DOLPHIN_KNOWLEDGE_RERANK_MIN_SCORE:0.0}
       quality-min-confidence: ${DOLPHIN_KNOWLEDGE_QUALITY_MIN_CONFIDENCE:0.35}
       citation-enabled: ${DOLPHIN_KNOWLEDGE_CITATION_ENABLED:true}
+      # 反馈回流:文章有用率(贝叶斯平滑)对最终排序做小幅加权/降权;不改质量闸门
+      feedback-ranking-enabled: ${DOLPHIN_KNOWLEDGE_FEEDBACK_RANKING_ENABLED:true}
+      feedback-min-samples: ${DOLPHIN_KNOWLEDGE_FEEDBACK_MIN_SAMPLES:3}
+      feedback-prior-weight: ${DOLPHIN_KNOWLEDGE_FEEDBACK_PRIOR_WEIGHT:5}
+      feedback-prior-rate: ${DOLPHIN_KNOWLEDGE_FEEDBACK_PRIOR_RATE:0.7}
+      feedback-weight: ${DOLPHIN_KNOWLEDGE_FEEDBACK_WEIGHT:0.5}
+      feedback-min-factor: ${DOLPHIN_KNOWLEDGE_FEEDBACK_MIN_FACTOR:0.8}
+      feedback-max-factor: ${DOLPHIN_KNOWLEDGE_FEEDBACK_MAX_FACTOR:1.2}
 
   # ---- 审计保留(合规:到期删除,避免无限增长)--------------------------------
   audit:

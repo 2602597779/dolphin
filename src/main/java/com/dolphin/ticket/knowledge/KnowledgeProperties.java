@@ -371,6 +371,27 @@ public class KnowledgeProperties {
         /** 是否在答案末尾追加参考文档 */
         private boolean citationEnabled = true;
 
+        /** 是否把文章有用率反馈回流到排序 */
+        private boolean feedbackRankingEnabled = true;
+
+        /** 反馈样本低于该值不参与排序(避免单条反馈扰动) */
+        private int feedbackMinSamples = 3;
+
+        /** 贝叶斯平滑先验样本数 */
+        private int feedbackPriorWeight = 5;
+
+        /** 贝叶斯平滑先验有用率 */
+        private double feedbackPriorRate = 0.7;
+
+        /** 有用率对排序分的影响权重(0=关闭影响) */
+        private double feedbackWeight = 0.5;
+
+        /** 反馈因子下限(最低降权) */
+        private double feedbackMinFactor = 0.8;
+
+        /** 反馈因子上限(最高加权) */
+        private double feedbackMaxFactor = 1.2;
+
         public boolean isHybridEnabled() {
             return hybridEnabled;
         }
@@ -505,6 +526,62 @@ public class KnowledgeProperties {
 
         public void setCitationEnabled(boolean citationEnabled) {
             this.citationEnabled = citationEnabled;
+        }
+
+        public boolean isFeedbackRankingEnabled() {
+            return feedbackRankingEnabled;
+        }
+
+        public void setFeedbackRankingEnabled(boolean feedbackRankingEnabled) {
+            this.feedbackRankingEnabled = feedbackRankingEnabled;
+        }
+
+        public int getFeedbackMinSamples() {
+            return feedbackMinSamples;
+        }
+
+        public void setFeedbackMinSamples(int feedbackMinSamples) {
+            this.feedbackMinSamples = feedbackMinSamples;
+        }
+
+        public int getFeedbackPriorWeight() {
+            return feedbackPriorWeight;
+        }
+
+        public void setFeedbackPriorWeight(int feedbackPriorWeight) {
+            this.feedbackPriorWeight = feedbackPriorWeight;
+        }
+
+        public double getFeedbackPriorRate() {
+            return feedbackPriorRate;
+        }
+
+        public void setFeedbackPriorRate(double feedbackPriorRate) {
+            this.feedbackPriorRate = feedbackPriorRate;
+        }
+
+        public double getFeedbackWeight() {
+            return feedbackWeight;
+        }
+
+        public void setFeedbackWeight(double feedbackWeight) {
+            this.feedbackWeight = feedbackWeight;
+        }
+
+        public double getFeedbackMinFactor() {
+            return feedbackMinFactor;
+        }
+
+        public void setFeedbackMinFactor(double feedbackMinFactor) {
+            this.feedbackMinFactor = feedbackMinFactor;
+        }
+
+        public double getFeedbackMaxFactor() {
+            return feedbackMaxFactor;
+        }
+
+        public void setFeedbackMaxFactor(double feedbackMaxFactor) {
+            this.feedbackMaxFactor = feedbackMaxFactor;
         }
     }
 }

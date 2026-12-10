@@ -4,6 +4,7 @@ import com.dolphin.identity.Principal;
 import com.dolphin.identity.Role;
 import com.dolphin.ticket.knowledge.repo.KbArticleEntity;
 import com.dolphin.ticket.rag.KeywordKnowledgeSearcher;
+import com.dolphin.ticket.rag.KnowledgeFeedbackRanker;
 import com.dolphin.ticket.rag.TicketRetriever;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +40,8 @@ class KnowledgeLifecycleIntegrationTest {
     private TicketRetriever retriever;
     @Autowired
     private KeywordKnowledgeSearcher keywordSearcher;
+    @Autowired
+    private KnowledgeFeedbackRanker feedbackRanker;
 
     @Test
     void draftIsNotSearchableUntilApprovedAndArchiveRemovesIt() {
@@ -79,6 +82,18 @@ class KnowledgeLifecycleIntegrationTest {
         assertThat(keywordSearcher.search("keywordprefilter"))
                 .extracting(hit -> hit.chunk().getArticleId())
                 .contains(draft.id());
+    }
+
+    @Test
+    void negativeFeedbackLowersArticleRankingFactor() {
+        var article = publish("反馈回流验证:这篇文章用于验证差评会把排序因子降到 1 以下。",
+                "反馈回流", "cust-001", KbArticleEntity.VISIBILITY_TENANT, List.of());
+        for (int i = 0; i < 3; i++) {
+            articleService.feedback(article.id(), false, "不准确", null, AGENT);
+        }
+
+        assertThat(feedbackRanker.factors(List.of(article.id())).get(article.id()))
+                .isLessThan(1.0);
     }
 
     @Test
