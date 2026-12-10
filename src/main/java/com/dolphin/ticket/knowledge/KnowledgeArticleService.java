@@ -1,6 +1,12 @@
 package com.dolphin.ticket.knowledge;
 
+import com.dolphin.event.KnowledgeNotificationEvent;
 import com.dolphin.identity.Principal;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.knowledge.repo.KbArticleEntity;
 import com.dolphin.ticket.knowledge.repo.KbArticleRepository;
@@ -55,6 +61,7 @@ public class KnowledgeArticleService {
     private final KnowledgeAclService aclService;
     private final KnowledgeProperties properties;
     private final AuditLogger auditLogger;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public KnowledgeArticleService(KbArticleRepository articleRepository,
@@ -64,7 +71,7 @@ public class KnowledgeArticleService {
                                    KnowledgeCleaner cleaner, MarkdownChunker chunker,
                                    KnowledgeIndexer indexer, KnowledgeAclService aclService,
                                    KnowledgeProperties properties, AuditLogger auditLogger,
-                                   Clock clock) {
+                                   ApplicationEventPublisher eventPublisher, Clock clock) {
         this.articleRepository = articleRepository;
         this.versionRepository = versionRepository;
         this.chunkRepository = chunkRepository;
@@ -75,6 +82,7 @@ public class KnowledgeArticleService {
         this.aclService = aclService;
         this.properties = properties;
         this.auditLogger = auditLogger;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -181,6 +189,12 @@ public class KnowledgeArticleService {
                     versionRepository.save(v);
                 });
         auditLogger.log(articleId, "kb-submit", "version=" + article.getVersion(), principal);
+        if (properties.getGovernance().isNotifyOnSubmit()) {
+            notifyAfterCommit("知识待审: " + article.getTitle(),
+                    "articleId=" + articleId + "\nversion=" + article.getVersion()
+                            + "\nauthor=" + article.getAuthor()
+                            + "\n请审核(权限 KNOWLEDGE_REVIEW)。");
+        }
         return toView(article);
     }
 
@@ -198,13 +212,19 @@ public class KnowledgeArticleService {
         int indexed = indexer.index(article, version);
         version.setStatus(KbArticleEntity.STATUS_PUBLISHED);
         versionRepository.save(version);
-        article.publish(reviewer == null ? "system" : reviewer.id(), clock.instant());
+        Instant now = clock.instant();
+        article.publish(reviewer == null ? "system" : reviewer.id(), now,
+                now.plus(properties.getGovernance().getReviewInterval()));
         articleRepository.save(article);
         if (previous != null && previous != article.getVersion()) {
             indexer.remove(articleId, previous);
         }
         auditLogger.log(articleId, "kb-publish",
                 "version=" + article.getVersion() + " chunks=" + indexed, reviewer);
+        notifyAfterCommit("知识已发布: " + article.getTitle(),
+                "articleId=" + articleId + "\nversion=" + article.getVersion()
+                        + "\nreviewer=" + (reviewer == null ? "system" : reviewer.id())
+                        + "\nnextReviewAt=" + article.getNextReviewAt());
         return toView(article);
     }
 
@@ -222,6 +242,9 @@ public class KnowledgeArticleService {
                     versionRepository.save(v);
                 });
         auditLogger.log(articleId, "kb-reject", "note=" + (note == null ? "" : note), reviewer);
+        notifyAfterCommit("知识被驳回: " + article.getTitle(),
+                "articleId=" + articleId + "\nversion=" + article.getVersion()
+                        + "\nnote=" + (note == null ? "" : note));
         return toView(article);
     }
 
@@ -238,6 +261,21 @@ public class KnowledgeArticleService {
             indexer.remove(articleId, published);
         }
         auditLogger.log(articleId, "kb-archive", "version=" + published, principal);
+        return toView(article);
+    }
+
+    /** 复审确认:已发布文章顺延到下一个复审周期 */
+    @Transactional
+    public ArticleView refreshReview(String articleId, Principal principal) {
+        KbArticleEntity article = requireArticle(articleId);
+        if (!KbArticleEntity.STATUS_PUBLISHED.equals(article.getStatus())) {
+            throw new IllegalStateException("只有已发布文章可以复审确认,当前状态: " + article.getStatus());
+        }
+        Instant now = clock.instant();
+        article.refreshReview(now, now.plus(properties.getGovernance().getReviewInterval()));
+        articleRepository.save(article);
+        auditLogger.log(articleId, "kb-review-refresh", "nextReviewAt=" + article.getNextReviewAt(),
+                principal);
         return toView(article);
     }
 
@@ -353,7 +391,7 @@ public class KnowledgeArticleService {
         indexer.index(article, version);
         version.setStatus(KbArticleEntity.STATUS_PUBLISHED);
         versionRepository.save(version);
-        article.publish("system", now);
+        article.publish("system", now, now.plus(properties.getGovernance().getReviewInterval()));
         articleRepository.save(article);
     }
 
@@ -382,6 +420,28 @@ public class KnowledgeArticleService {
     }
 
     // ---- 内部 ----
+
+    /** 事务提交后再发通知,避免回滚时误发;通知失败不影响主流程 */
+    private void notifyAfterCommit(String title, String text) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publish(title, text);
+                }
+            });
+        } else {
+            publish(title, text);
+        }
+    }
+
+    private void publish(String title, String text) {
+        try {
+            eventPublisher.publishEvent(new KnowledgeNotificationEvent(title, text));
+        } catch (Exception e) {
+            log.warn("[kb] 知识通知事件发布失败: {} - {}", title, e.getMessage());
+        }
+    }
 
     private KbArticleVersionEntity saveVersion(KbArticleEntity article, String content,
                                                String note, String actor, Instant now) {

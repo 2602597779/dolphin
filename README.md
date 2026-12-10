@@ -753,6 +753,8 @@ GET  /api/knowledge/stats                             # 状态分布/有用率/�
 POST /api/knowledge/admin/reindex                     # KNOWLEDGE_MANAGE 全量重建
 GET  /api/knowledge/admin/index-consistency           # KNOWLEDGE_MANAGE 索引一致性只读巡检
 POST /api/knowledge/admin/index-consistency/repair    # KNOWLEDGE_MANAGE 巡检并修复
+GET  /api/knowledge/admin/review-due                  # KNOWLEDGE_MANAGE 待审超时/复审到期清单
+POST /api/knowledge/articles/{id}/refresh-review      # KNOWLEDGE_MANAGE 复审确认并顺延
 ```
 
 - **ACL**：`GLOBAL`(全员) / `TENANT`(同租户) / `RESTRICTED`(同租户或内部运营 + 角色/用户/团队命中)；检索先过滤再拼 prompt。
@@ -789,6 +791,14 @@ DOLPHIN_RERANK_API_KEY=<DashScope Key> \
 DOLPHIN_KNOWLEDGE_RERANK_MODEL=qwen3-rerank \
 DOLPHIN_KNOWLEDGE_RERANK_MIN_SCORE=0.1
 ```
+
+**审核时效与内容复审**
+
+- 提交审核后立即通知审核人（`knowledge.governance.notify-on-submit`，走既有通知通道；未配 webhook 时降级为日志）；发布/驳回也发通知，通知在事务提交后触发，回滚不误发。
+- 发布时写入 `next_review_at = now + review-interval`（默认 90 天）；到期后治理巡检提醒，`POST /articles/{id}/refresh-review` 顺延到下一个周期。
+- 待审超过 `review-sla`（默认 24h）也会进入治理清单并提醒。
+- 同一文章在 `remind-interval`（默认 24h）内只提醒一次（持久化 `review_reminded_at`），避免巡检反复轰炸；**不自动归档**，下架仍需人工确认。
+- 定时巡检默认每小时，配置 `dolphin.knowledge.governance.*`；指标 `dolphin.knowledge.governance.reminders{kind=PENDING_REVIEW_OVERDUE|CONTENT_REVIEW_DUE}`。
 
 **索引一致性巡检**
 

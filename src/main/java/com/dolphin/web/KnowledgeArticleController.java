@@ -7,6 +7,7 @@ import com.dolphin.identity.RequirePermission;
 import com.dolphin.identity.Role;
 import com.dolphin.ticket.knowledge.KnowledgeAclService;
 import com.dolphin.ticket.knowledge.KnowledgeArticleService;
+import com.dolphin.ticket.knowledge.KnowledgeGovernanceService;
 import com.dolphin.ticket.knowledge.KnowledgeIndexConsistencyService;
 import com.dolphin.ticket.knowledge.KnowledgeIngestService;
 import com.dolphin.ticket.knowledge.KnowledgeStatsService;
@@ -41,17 +42,20 @@ public class KnowledgeArticleController {
     private final KnowledgeAclService aclService;
     private final KnowledgeStatsService statsService;
     private final KnowledgeIndexConsistencyService consistencyService;
+    private final KnowledgeGovernanceService governanceService;
 
     public KnowledgeArticleController(KnowledgeIngestService ingestService,
                                       KnowledgeArticleService articleService,
                                       KnowledgeAclService aclService,
                                       KnowledgeStatsService statsService,
-                                      KnowledgeIndexConsistencyService consistencyService) {
+                                      KnowledgeIndexConsistencyService consistencyService,
+                                      KnowledgeGovernanceService governanceService) {
         this.ingestService = ingestService;
         this.articleService = articleService;
         this.aclService = aclService;
         this.statsService = statsService;
         this.consistencyService = consistencyService;
+        this.governanceService = governanceService;
     }
 
     // ---- 来源摄取 ----
@@ -287,6 +291,24 @@ public class KnowledgeArticleController {
     public ResponseEntity<?> reindex() {
         try {
             return ResponseEntity.ok(Map.of("indexedChunks", articleService.reindexAll()));
+        } catch (Exception e) {
+            return fail(e);
+        }
+    }
+
+    /** 审核/复审到期项(只读):待审超时 + 已发布内容复审到期 */
+    @GetMapping("/admin/review-due")
+    @RequirePermission(Permission.KNOWLEDGE_MANAGE)
+    public List<KnowledgeGovernanceService.DueItem> reviewDue() {
+        return governanceService.dueItems();
+    }
+
+    /** 复审确认:顺延到下一个复审周期 */
+    @PostMapping("/articles/{id}/refresh-review")
+    @RequirePermission(Permission.KNOWLEDGE_MANAGE)
+    public ResponseEntity<?> refreshReview(@PathVariable String id, HttpServletRequest request) {
+        try {
+            return ResponseEntity.ok(articleService.refreshReview(id, Principals.from(request)));
         } catch (Exception e) {
             return fail(e);
         }

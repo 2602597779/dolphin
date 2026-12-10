@@ -255,6 +255,22 @@ Dolphin = 云服务工单多智能体系统（Spring Boot 3.5 + Spring AI 1.0 + 
 
 **完成标准**：参考文档与检索结果能定位到具体 chunk；无 chunkId 时行为不变；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 460 用例 0 失败；D6 PASS）
 
+### 阶段 3.13：审核通知 + 内容时效治理（约 1 天）
+
+**业务目标**：补齐知识运营闭环——待审有人知道、超时有人催、发布内容到期有人复核；通知与知识服务解耦，不引入模块环。
+
+任务拆解：
+- [x] T3.101 V11：`kb_article.next_review_at` / `review_reminded_at`
+- [x] T3.102 发布/种子发布写入 `nextReviewAt = now + review-interval`；归档/恢复清理；`refreshReview` 顺延
+- [x] T3.103 提交/发布/驳回通知：事务提交后发布 `KnowledgeNotificationEvent`，`notify` 模块监听发送；回滚不误发
+- [x] T3.104 治理巡检：待审超 `review-sla` + 已发布超 `nextReviewAt` 进清单；按 `remind-interval` 去重提醒；不自动归档
+- [x] T3.105 接口：`GET /admin/review-due`、`POST /articles/{id}/refresh-review`（KNOWLEDGE_MANAGE）
+- [x] T3.106 配置/指标：`dolphin.knowledge.governance.*`；`governance.reminders{kind}`
+- [x] T3.107 事件解耦：事件放 `com.dolphin.event`，避免 ticket↔notify 新模块环（D6）
+- [x] T3.108 测试：`KnowledgeGovernanceIntegrationTest` 4 用例（发布写复审时间/顺延、到期发现+提醒去重、待审超时、接口权限）
+
+**完成标准**：发布自动写入复审时间；到期/超时能被发现并提醒一次；复审可顺延；通知失败不影响状态流转；全量测试与 D6 通过。✅ 已达成（2026-12-09：全量 464 用例 0 失败；D6 PASS）
+
 ## 第二梯队（有余力再做，不影响主线）
 
 - [x] 阶段 4：工单多轮对话 `POST /api/tickets/{id}/reply`（对话历史进图状态，PENDING 单基于上下文续跑）——业务真实感最大单点
@@ -429,7 +445,8 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（真实 rerank）**：2026-12-09（第二十三次会话：完成 **阶段 3.10 真实 rerank 接入**——`DashScopeRerankService` 直调百炼 `qwen3-rerank`，topN/最低分过滤，rerank 分参与质量闸门与排序；未配 Key/超时/非 2xx/坏响应降级 RRF 原顺序；`RagConfig` 按开关+Key 选择实现；新增 rerank 指标与 5 用例，全量 **445 用例 0 失败**，D6 PASS；README/PLAN 已同步；live 效果待 Key）
 **最后更新（引用升级 + 反馈回流）**：2026-12-09（第二十四次会话：完成 **阶段 3.11 引用后处理升级 + 反馈回流排序**——`<cite:doc_N>` 渲染/去重/流式截断/只列被引文章；`KnowledgeFeedbackRanker` 贝叶斯平滑 + 最小样本 + 因子上下限，`TicketRetriever` 按「基础分×因子」重排且不改质量闸门；新增 cite 8 用例、ranker 5 用例、排序 3 用例 + 生命周期集成用例，全量 **458 用例 0 失败**，D6 PASS；README/PLAN 已同步）
 **最后更新（chunk 级引用定位）**：2026-12-09（第二十五次会话：完成 **阶段 3.12 chunk 级引用定位**——`KnowledgeHit` 带 `chunkId/chunkIndex`；上下文/参考文档定位到 `articleId#chunk-N`；索引元数据补 `chunkIndex`；新增 `TicketRetrieverChunkLocatorTest` 2 用例，全量 **460 用例 0 失败**，D6 PASS；README/PLAN 已同步；字符偏移未落库，暂不提供）
-**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析 + URL 抓取 + 索引一致性 + 真实 rerank + 引用升级 + 反馈回流 + chunk 级定位已完成。剩余建议：① 审核通知与内容时效治理；② ACL 前置过滤；③ 知识缺口分析；④ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；⑤ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（审核通知 + 时效治理）**：2026-12-09（第二十六次会话：完成 **阶段 3.13 审核通知 + 内容时效治理**——V11 复审字段；发布写 `next_review_at`、`refresh-review` 顺延；提交/发布/驳回事务后事件通知（事件放 `com.dolphin.event`，避免 ticket↔notify 环）；治理巡检发现待审超时/复审到期并按 `remind-interval` 去重提醒，不自动归档；新增 `KnowledgeGovernanceIntegrationTest` 4 用例，全量 **464 用例 0 失败**，D6 PASS；README/PLAN 已同步）
+**下一步**：在线检索 P0 + 离线文本健壮性 + PDF/Word 解析 + URL 抓取 + 索引一致性 + 真实 rerank + 引用升级 + 反馈回流 + chunk 级定位 + 审核通知/时效治理已完成。剩余建议：① ACL 前置过滤（租户/状态下推到 SQL/向量层）；② 知识缺口分析（低置信/无召回 query 聚合）；③ RBAC Phase 2（team 数据范围/登录 JWT/SSO）；④ 密钥/字段级加密与审计导出。阶段 9 仍仅剩 **T9.1 真实模型验证轮**（待 `DOLPHIN_API_KEY`）；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

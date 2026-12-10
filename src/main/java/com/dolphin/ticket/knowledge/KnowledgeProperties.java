@@ -56,6 +56,9 @@ public class KnowledgeProperties {
     /** 索引一致性巡检参数 */
     private Consistency consistency = new Consistency();
 
+    /** 审核时效与内容复审治理参数 */
+    private Governance governance = new Governance();
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -174,6 +177,100 @@ public class KnowledgeProperties {
 
     public void setConsistency(Consistency consistency) {
         this.consistency = consistency;
+    }
+
+    public Governance getGovernance() {
+        return governance;
+    }
+
+    public void setGovernance(Governance governance) {
+        this.governance = governance;
+    }
+
+    /**
+     * 审核时效与内容复审治理:待审超时提醒、发布内容到期复审提醒、复审顺延。
+     *
+     * <p>提醒走既有通知通道(未配置 webhook 时降级为审计日志);同一文章在
+     * {@code remind-interval} 内只提醒一次,避免巡检反复轰炸。
+     */
+    public static class Governance {
+
+        /** 是否启用定时治理巡检 */
+        private boolean enabled = true;
+
+        /** 巡检周期 */
+        private String scanInterval = "1h";
+
+        /** 启动后首次巡检延迟 */
+        private String initialDelay = "5m";
+
+        /** 待审超时阈值:提交后超过该时长仍未审核 → 提醒 */
+        private java.time.Duration reviewSla = java.time.Duration.ofHours(24);
+
+        /** 同一文章两次提醒的最小间隔 */
+        private java.time.Duration remindInterval = java.time.Duration.ofHours(24);
+
+        /** 发布内容的复审周期:发布时设置 nextReviewAt = now + reviewInterval */
+        private java.time.Duration reviewInterval = java.time.Duration.ofDays(90);
+
+        /** 提交审核时是否立即通知审核人 */
+        private boolean notifyOnSubmit = true;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getScanInterval() {
+            return scanInterval;
+        }
+
+        public void setScanInterval(String scanInterval) {
+            this.scanInterval = scanInterval;
+        }
+
+        public String getInitialDelay() {
+            return initialDelay;
+        }
+
+        public void setInitialDelay(String initialDelay) {
+            this.initialDelay = initialDelay;
+        }
+
+        public java.time.Duration getReviewSla() {
+            return reviewSla;
+        }
+
+        public void setReviewSla(java.time.Duration reviewSla) {
+            this.reviewSla = reviewSla;
+        }
+
+        public java.time.Duration getRemindInterval() {
+            return remindInterval;
+        }
+
+        public void setRemindInterval(java.time.Duration remindInterval) {
+            this.remindInterval = remindInterval;
+        }
+
+        public java.time.Duration getReviewInterval() {
+            return reviewInterval;
+        }
+
+        public void setReviewInterval(java.time.Duration reviewInterval) {
+            this.reviewInterval = reviewInterval;
+        }
+
+        public boolean isNotifyOnSubmit() {
+            return notifyOnSubmit;
+        }
+
+        public void setNotifyOnSubmit(boolean notifyOnSubmit) {
+            this.notifyOnSubmit = notifyOnSubmit;
+        }
     }
 
     /**

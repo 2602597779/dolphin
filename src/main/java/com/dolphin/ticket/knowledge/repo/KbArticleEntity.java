@@ -80,6 +80,14 @@ public class KbArticleEntity {
     @Column(name = "archived_at")
     private Instant archivedAt;
 
+    /** 下次复审到期时间(发布/刷新时设置);到期由治理巡检提醒 */
+    @Column(name = "next_review_at")
+    private Instant nextReviewAt;
+
+    /** 最近一次治理提醒时间,避免同一轮巡检重复通知 */
+    @Column(name = "review_reminded_at")
+    private Instant reviewRemindedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -117,21 +125,30 @@ public class KbArticleEntity {
     public void submit(Instant now) {
         this.status = STATUS_PENDING_REVIEW;
         this.submittedAt = now;
+        this.reviewRemindedAt = null;
         this.updatedAt = now;
     }
 
     public void publish(String reviewer, Instant now) {
+        publish(reviewer, now, null);
+    }
+
+    /** 发布并设置下次复审到期时间(到期由治理巡检提醒) */
+    public void publish(String reviewer, Instant now, Instant nextReviewAt) {
         this.status = STATUS_PUBLISHED;
         this.publishedVersion = this.version;
         this.reviewer = reviewer;
         this.publishedAt = now;
         this.archivedAt = null;
+        this.nextReviewAt = nextReviewAt;
+        this.reviewRemindedAt = null;
         this.updatedAt = now;
     }
 
     public void reject(Instant now) {
         this.status = STATUS_DRAFT;
         this.submittedAt = null;
+        this.reviewRemindedAt = null;
         this.updatedAt = now;
     }
 
@@ -140,13 +157,28 @@ public class KbArticleEntity {
         // 归档即下架:清空对外版本,避免任何检索路径继续命中
         this.publishedVersion = null;
         this.archivedAt = now;
+        this.nextReviewAt = null;
+        this.reviewRemindedAt = null;
         this.updatedAt = now;
     }
 
     public void restore(Instant now) {
         this.status = STATUS_DRAFT;
         this.archivedAt = null;
+        this.nextReviewAt = null;
         this.updatedAt = now;
+    }
+
+    /** 复审确认:顺延到下一个复审周期 */
+    public void refreshReview(Instant now, Instant nextReviewAt) {
+        this.nextReviewAt = nextReviewAt;
+        this.reviewRemindedAt = null;
+        this.updatedAt = now;
+    }
+
+    /** 记录治理提醒时间,避免巡检重复通知 */
+    public void markReviewReminded(Instant now) {
+        this.reviewRemindedAt = now;
     }
 
     public void touch(Instant now) {
@@ -231,6 +263,14 @@ public class KbArticleEntity {
 
     public Instant getArchivedAt() {
         return archivedAt;
+    }
+
+    public Instant getNextReviewAt() {
+        return nextReviewAt;
+    }
+
+    public Instant getReviewRemindedAt() {
+        return reviewRemindedAt;
     }
 
     public Instant getCreatedAt() {
