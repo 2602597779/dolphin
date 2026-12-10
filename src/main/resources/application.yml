@@ -193,6 +193,12 @@ dolphin:
       remind-interval: ${DOLPHIN_KNOWLEDGE_REMIND_INTERVAL:24h}
       review-interval: ${DOLPHIN_KNOWLEDGE_REVIEW_INTERVAL:90d}
       notify-on-submit: ${DOLPHIN_KNOWLEDGE_NOTIFY_ON_SUBMIT:true}
+    # 知识缺口分析:无召回/低置信查询留痕 + 聚合排行;按保留天数清理
+    gap:
+      enabled: ${DOLPHIN_KNOWLEDGE_GAP_ENABLED:true}
+      max-query-chars: ${DOLPHIN_KNOWLEDGE_GAP_MAX_QUERY_CHARS:512}
+      retention-days: ${DOLPHIN_KNOWLEDGE_GAP_RETENTION_DAYS:180}
+      retention-cron: "${DOLPHIN_KNOWLEDGE_GAP_RETENTION_CRON:0 40 3 * * *}"
     # 在线检索质量工程:混合召回 + RRF + rerank + 质量闸门 + 引用
     retrieval:
       hybrid-enabled: ${DOLPHIN_KNOWLEDGE_HYBRID_ENABLED:true}

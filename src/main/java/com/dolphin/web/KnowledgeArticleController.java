@@ -7,6 +7,7 @@ import com.dolphin.identity.RequirePermission;
 import com.dolphin.identity.Role;
 import com.dolphin.ticket.knowledge.KnowledgeAclService;
 import com.dolphin.ticket.knowledge.KnowledgeArticleService;
+import com.dolphin.ticket.knowledge.KnowledgeGapService;
 import com.dolphin.ticket.knowledge.KnowledgeGovernanceService;
 import com.dolphin.ticket.knowledge.KnowledgeIndexConsistencyService;
 import com.dolphin.ticket.knowledge.KnowledgeIngestService;
@@ -43,19 +44,22 @@ public class KnowledgeArticleController {
     private final KnowledgeStatsService statsService;
     private final KnowledgeIndexConsistencyService consistencyService;
     private final KnowledgeGovernanceService governanceService;
+    private final KnowledgeGapService gapService;
 
     public KnowledgeArticleController(KnowledgeIngestService ingestService,
                                       KnowledgeArticleService articleService,
                                       KnowledgeAclService aclService,
                                       KnowledgeStatsService statsService,
                                       KnowledgeIndexConsistencyService consistencyService,
-                                      KnowledgeGovernanceService governanceService) {
+                                      KnowledgeGovernanceService governanceService,
+                                      KnowledgeGapService gapService) {
         this.ingestService = ingestService;
         this.articleService = articleService;
         this.aclService = aclService;
         this.statsService = statsService;
         this.consistencyService = consistencyService;
         this.governanceService = governanceService;
+        this.gapService = gapService;
     }
 
     // ---- 来源摄取 ----
@@ -294,6 +298,15 @@ public class KnowledgeArticleController {
         } catch (Exception e) {
             return fail(e);
         }
+    }
+
+    /** 知识缺口排行:最近 N 天无召回/低置信查询按 query 聚合 */
+    @GetMapping("/admin/gaps")
+    @RequirePermission(Permission.KNOWLEDGE_MANAGE)
+    public List<KnowledgeGapService.GapSummary> gaps(
+            @RequestParam(defaultValue = "7") int days,
+            @RequestParam(defaultValue = "20") int limit) {
+        return gapService.topGaps(days, limit);
     }
 
     /** 审核/复审到期项(只读):待审超时 + 已发布内容复审到期 */

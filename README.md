@@ -755,6 +755,7 @@ GET  /api/knowledge/admin/index-consistency           # KNOWLEDGE_MANAGE 索引�
 POST /api/knowledge/admin/index-consistency/repair    # KNOWLEDGE_MANAGE 巡检并修复
 GET  /api/knowledge/admin/review-due                  # KNOWLEDGE_MANAGE 待审超时/复审到期清单
 POST /api/knowledge/articles/{id}/refresh-review      # KNOWLEDGE_MANAGE 复审确认并顺延
+GET  /api/knowledge/admin/gaps?days=7&limit=20        # KNOWLEDGE_MANAGE 知识缺口排行
 ```
 
 - **ACL**：`GLOBAL`(全员) / `TENANT`(同租户) / `RESTRICTED`(同租户或内部运营 + 角色/用户/团队命中)；检索先过滤再拼 prompt。
@@ -799,6 +800,13 @@ DOLPHIN_KNOWLEDGE_RERANK_MIN_SCORE=0.1
 - 待审超过 `review-sla`（默认 24h）也会进入治理清单并提醒。
 - 同一文章在 `remind-interval`（默认 24h）内只提醒一次（持久化 `review_reminded_at`），避免巡检反复轰炸；**不自动归档**，下架仍需人工确认。
 - 定时巡检默认每小时，配置 `dolphin.knowledge.governance.*`；指标 `dolphin.knowledge.governance.reminders{kind=PENDING_REVIEW_OVERDUE|CONTENT_REVIEW_DUE}`。
+
+**知识缺口分析**
+
+- 检索链路只记录「没解决」的查询：无召回（`NO_RECALL`）或质量闸门判定低置信（`LOW_CONFIDENCE`），正常问答不落库。
+- 留痕表 `kb_gap_query` 保存查询文本（截断到 `max-query-chars`）、租户、来源、候选数、最高分、质量原因；写入用 `REQUIRES_NEW` 隔离，留痕失败不影响检索。
+- 聚合接口 `GET /api/knowledge/admin/gaps` 按 query 返回出现次数、平均最高分、最近出现时间、涉及租户数，用于反推应补的知识主题。
+- 保留期 `retention-days`（默认 180 天），每天 cron 清理；指标 `dolphin.knowledge.gap.recorded{outcome}`。
 
 **索引一致性巡检**
 

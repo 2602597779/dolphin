@@ -59,6 +59,9 @@ public class KnowledgeProperties {
     /** 审核时效与内容复审治理参数 */
     private Governance governance = new Governance();
 
+    /** 知识缺口分析参数 */
+    private Gap gap = new Gap();
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -185,6 +188,67 @@ public class KnowledgeProperties {
 
     public void setGovernance(Governance governance) {
         this.governance = governance;
+    }
+
+    public Gap getGap() {
+        return gap;
+    }
+
+    public void setGap(Gap gap) {
+        this.gap = gap;
+    }
+
+    /**
+     * 知识缺口分析:无召回/低置信查询留痕与聚合。
+     *
+     * <p>只记录「检索没解决」的查询,避免把正常问答全部落库;查询文本截断后保存,
+     * 按保留天数清理。聚合接口需要 KNOWLEDGE_MANAGE。
+     */
+    public static class Gap {
+
+        /** 是否记录缺口 */
+        private boolean enabled = true;
+
+        /** 查询文本最大保存字符数 */
+        private int maxQueryChars = 512;
+
+        /** 留痕保留天数(<=0 不清理) */
+        private int retentionDays = 180;
+
+        /** 清理任务 cron(默认每天 03:40) */
+        private String retentionCron = "0 40 3 * * *";
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public int getMaxQueryChars() {
+            return maxQueryChars;
+        }
+
+        public void setMaxQueryChars(int maxQueryChars) {
+            this.maxQueryChars = maxQueryChars;
+        }
+
+        public int getRetentionDays() {
+            return retentionDays;
+        }
+
+        public void setRetentionDays(int retentionDays) {
+            this.retentionDays = retentionDays;
+        }
+
+        public String getRetentionCron() {
+            return retentionCron;
+        }
+
+        public void setRetentionCron(String retentionCron) {
+            this.retentionCron = retentionCron;
+        }
     }
 
     /**

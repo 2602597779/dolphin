@@ -2,6 +2,7 @@ package com.dolphin.ticket.rag;
 
 import com.dolphin.identity.Principal;
 import com.dolphin.ticket.knowledge.KnowledgeAclService;
+import com.dolphin.ticket.knowledge.KnowledgeGapService;
 import com.dolphin.ticket.knowledge.KnowledgeProperties;
 import com.dolphin.ticket.knowledge.repo.KbAclEntryEntity;
 import com.dolphin.ticket.knowledge.repo.KbArticleEntity;
@@ -47,13 +48,14 @@ public class TicketRetriever {
     private final KnowledgeQualityGate qualityGate;
     private final KnowledgeRetrievalMetrics metrics;
     private final KnowledgeFeedbackRanker feedbackRanker;
+    private final KnowledgeGapService gapService;
     private final KnowledgeProperties properties;
 
     public TicketRetriever(VectorStore vectorStore, KbArticleRepository articleRepository,
                            KnowledgeAclService aclService, KeywordKnowledgeSearcher keywordSearcher,
                            RerankService rerankService, KnowledgeQualityGate qualityGate,
                            KnowledgeRetrievalMetrics metrics, KnowledgeFeedbackRanker feedbackRanker,
-                           KnowledgeProperties properties) {
+                           KnowledgeGapService gapService, KnowledgeProperties properties) {
         this.vectorStore = vectorStore;
         this.articleRepository = articleRepository;
         this.aclService = aclService;
@@ -62,6 +64,7 @@ public class TicketRetriever {
         this.qualityGate = qualityGate;
         this.metrics = metrics;
         this.feedbackRanker = feedbackRanker;
+        this.gapService = gapService;
         this.properties = properties;
     }
 
@@ -193,7 +196,29 @@ public class TicketRetriever {
         // 6. 版本/租户/ACL 过滤 + 按文章去重
         List<KnowledgeHit> hits = filterAndDedupe(candidates, topK, principal, globalOnly);
         metrics.recordTotal(System.nanoTime() - start, !hits.isEmpty());
+        recordGap(query, principal, globalOnly, hits);
         return hits;
+    }
+
+    /** 无召回/低置信留痕,供知识缺口聚合;留痕失败不影响检索 */
+    private void recordGap(String query, Principal principal, boolean globalOnly,
+                           List<KnowledgeHit> hits) {
+        if (gapService == null) {
+            return;
+        }
+        String tenantId = principal != null && principal.isCustomer() ? principal.tenantId() : null;
+        String source = globalOnly ? "SYSTEM" : (tenantId == null ? "OPERATOR" : "CUSTOMER");
+        if (hits.isEmpty()) {
+            gapService.record(query, tenantId, KnowledgeGapService.OUTCOME_NO_RECALL,
+                    0, 0.0, "no_recall", source);
+            return;
+        }
+        KnowledgeQualityGate.Assessment assessment = qualityGate.assess(hits);
+        if (!assessment.sufficient()) {
+            double topScore = hits.stream().mapToDouble(KnowledgeHit::score).max().orElse(0.0);
+            gapService.record(query, tenantId, KnowledgeGapService.OUTCOME_LOW_CONFIDENCE,
+                    hits.size(), topScore, assessment.reason(), source);
+        }
     }
 
     private List<KnowledgeHit> filterAndDedupe(List<KnowledgeCandidate> candidates, int topK,
