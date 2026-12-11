@@ -47,6 +47,9 @@ public class KnowledgeProperties {
     /** 单文件上传上限(字节;PDF/Word 等二进制格式需要比纯文本更宽松) */
     private long maxUploadBytes = 20L * 1024 * 1024;
 
+    /** OCR 参数(图片/扫描件 PDF) */
+    private Ocr ocr = new Ocr();
+
     /** URL 抓取参数 */
     private UrlFetch urlFetch = new UrlFetch();
 
@@ -156,6 +159,14 @@ public class KnowledgeProperties {
 
     public void setMaxUploadBytes(long maxUploadBytes) {
         this.maxUploadBytes = maxUploadBytes;
+    }
+
+    public Ocr getOcr() {
+        return ocr;
+    }
+
+    public void setOcr(Ocr ocr) {
+        this.ocr = ocr;
     }
 
     public UrlFetch getUrlFetch() {
@@ -387,6 +398,127 @@ public class KnowledgeProperties {
 
         public void setAutoRepair(boolean autoRepair) {
             this.autoRepair = autoRepair;
+        }
+    }
+
+    /**
+     * OCR 参数:OpenAI 兼容的多模态对话接口(内网小鲁班网关同一协议)。
+     *
+     * <p>默认关闭:未配置开关/Key 时,图片与扫描件 PDF 明确拒绝,不影响纯文本链路。
+     * {@code model} 必须是支持图片输入的模型;网关上的 {@code auto} 可能路由到纯文本模型,
+     * 部署时按实际可用的多模态模型填写。
+     */
+    public static class Ocr {
+
+        /** 是否启用 OCR */
+        private boolean enabled = false;
+
+        /** 多模态对话接口地址 */
+        private String apiUrl = "http://xiaoluban.rnd.huawei.com:80/y/llm/v1/chat/completions";
+
+        /** Authorization 凭证;空=未配置,自动视为不可用 */
+        private String apiKey = "";
+
+        /** Authorization 前缀(如 Bearer);空=直接使用 apiKey */
+        private String authPrefix = "";
+
+        /** 模型名(必须支持图片输入) */
+        private String model = "auto";
+
+        /** 识别提示词 */
+        private String prompt = "请仔细识别图片中的所有文字内容，完整准确地输出，不要遗漏任何内容，"
+                + "不要分析或解释，仅输出原始文字。";
+
+        /** 单次调用最大输出 token;<=0 不传 */
+        private int maxTokens = 4000;
+
+        /** 单次调用超时(秒) */
+        private int timeoutSeconds = 180;
+
+        /** 扫描件 PDF 最多识别页数(超出部分标注未处理) */
+        private int maxPages = 50;
+
+        /** 扫描件 PDF 渲染 DPI */
+        private int dpi = 200;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getApiUrl() {
+            return apiUrl;
+        }
+
+        public void setApiUrl(String apiUrl) {
+            this.apiUrl = apiUrl;
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getAuthPrefix() {
+            return authPrefix;
+        }
+
+        public void setAuthPrefix(String authPrefix) {
+            this.authPrefix = authPrefix;
+        }
+
+        public String getModel() {
+            return model;
+        }
+
+        public void setModel(String model) {
+            this.model = model;
+        }
+
+        public String getPrompt() {
+            return prompt;
+        }
+
+        public void setPrompt(String prompt) {
+            this.prompt = prompt;
+        }
+
+        public int getMaxTokens() {
+            return maxTokens;
+        }
+
+        public void setMaxTokens(int maxTokens) {
+            this.maxTokens = maxTokens;
+        }
+
+        public int getTimeoutSeconds() {
+            return timeoutSeconds;
+        }
+
+        public void setTimeoutSeconds(int timeoutSeconds) {
+            this.timeoutSeconds = timeoutSeconds;
+        }
+
+        public int getMaxPages() {
+            return maxPages;
+        }
+
+        public void setMaxPages(int maxPages) {
+            this.maxPages = maxPages;
+        }
+
+        public int getDpi() {
+            return dpi;
+        }
+
+        public void setDpi(int dpi) {
+            this.dpi = dpi;
         }
     }
 

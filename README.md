@@ -711,7 +711,7 @@ curl -X POST http://localhost:8080/api/alert/webhook -H "Content-Type: applicati
 数据库是知识主数据源，向量库只是已发布版本的派生索引。完整链路：
 
 ```text
-粘贴/上传(.txt/.md/.pdf/.docx)/URL → 解析 → 清洗(PII/密钥) → 去重 → 标题感知分块
+粘贴/上传(.txt/.md/.pdf/.docx/图片)/URL → 解析(文本层,扫描件/图片走 OCR) → 清洗(PII/密钥) → 去重 → 标题感知分块
   → 草稿 → 提交审核 → 发布(向量化+索引) → 检索(租户+ACL) → 归档(删索引)
 ```
 
@@ -723,7 +723,7 @@ POST /api/knowledge/sources/text
 {"title":"ECS 重置密码","content":"# 步骤\n...","visibility":"TENANT","tenantId":"cust-001"}
 # → 202 {"id":"job-...","status":"RUNNING","stage":"RECEIVED",...}
 
-# 上传 .txt/.md/.pdf/.docx(文本自动识别 UTF-8/GBK/GB18030)
+# 上传 .txt/.md/.pdf/.docx/图片 png|jpg|jpeg|bmp|webp|tiff(文本自动识别 UTF-8/GBK/GB18030)
 POST /api/knowledge/sources/upload   (multipart: file, title, visibility, tenantId)
 
 # 抓取 URL 并提取 HTML 正文(标题优先级:调用方 title > 页面 title/h1 > URL)
@@ -734,7 +734,7 @@ GET  /api/knowledge/jobs/{jobId}     # 轮询:stage/progress/error/articleId
 POST /api/knowledge/jobs/{jobId}/retry
 ```
 
-流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。解析按扩展名/MIME 分发：文本/Markdown 走 `TextDecoder`（BOM → 严格 UTF-8 → GB18030 回退），PDF 走 PDFBox 文本层抽取（扫描件明确拒绝，不做 OCR），Word `.docx` 走 POI 段落 + 表格抽取（表格转 `单元格 | 单元格`），HTML 走 Jsoup 正文提取（去导航/脚本/页脚，保留标题/列表/代码块/表格）。URL 抓取用 JDK `HttpClient` 手动处理重定向并限制体积/超时，重定向目标再次过 SSRF 校验；默认拒绝回环/私网/链路本地/CGNAT/云元数据地址（`dolphin.knowledge.url-fetch.block-private-networks`，测试/内网演示可显式关闭）。来源标题随来源落库，摄取完成后作为草稿标题。二进制/控制字符比例超阈值直接拒绝，避免改后缀的二进制文件"看起来入库成功"。清洗做 HTML 去标签、零宽字符/NBSP 归一、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。分块识别 Markdown 代码围栏，代码块里的 `# 注释` 不会被误判为标题。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
+流水线阶段：`PARSING → CLEANING → CHUNKING → READY`；失败保留阶段与原因。解析按扩展名/MIME 分发：文本/Markdown 走 `TextDecoder`（BOM → 严格 UTF-8 → GB18030 回退），PDF 优先 PDFBox 文本层抽取（整篇无文本才按页渲染走 OCR），图片直接走 OCR；OCR 通过 `OcrEngine` SPI 可插拔（`HttpOcrEngine` 调 OpenAI 兼容多模态接口，`dolphin.knowledge.ocr.*`，默认关闭，未配置时图片/扫描件明确拒绝），Word `.docx` 走 POI 段落 + 表格抽取（表格转 `单元格 | 单元格`），HTML 走 Jsoup 正文提取（去导航/脚本/页脚，保留标题/列表/代码块/表格）。URL 抓取用 JDK `HttpClient` 手动处理重定向并限制体积/超时，重定向目标再次过 SSRF 校验；默认拒绝回环/私网/链路本地/CGNAT/云元数据地址（`dolphin.knowledge.url-fetch.block-private-networks`，测试/内网演示可显式关闭）。来源标题随来源落库，摄取完成后作为草稿标题。二进制/控制字符比例超阈值直接拒绝，避免改后缀的二进制文件"看起来入库成功"。清洗做 HTML 去标签、零宽字符/NBSP 归一、空白归一、Markdown 去装饰、PII 掩码；命中 API Key/Token/密码模式整篇拒绝；清洗后过短/超长/分块超限明确失败。分块识别 Markdown 代码围栏，代码块里的 `# 注释` 不会被误判为标题。去重按「租户 + SHA-256」，重复内容直接返回已有文章。
 
 **生命周期与权限**
 
@@ -820,7 +820,7 @@ DOLPHIN_KNOWLEDGE_RERANK_MIN_SCORE=0.1
 
 默认每小时巡检一次并自动修复（`dolphin.knowledge.consistency.*`），也可手动走只读/修复接口。指标：`dolphin.knowledge.index.missing/orphan/unindexed/model_mismatch/stale_ledger` 与 `dolphin.knowledge.index.repairs{type=reindex|orphan}`。修复是幂等的（按 chunkId 覆盖写、按 ID 精确删），结构性问题（发布版本记录缺失/无 chunk）只报告不猜测修复。
 
-> 边界：支持文本/Markdown 粘贴、.txt/.md/.pdf/.docx 上传与 http/https URL 抓取；不做 PDF 扫描件 OCR、旧版 .doc；SSRF 防护是抓取前解析校验，仍存在 DNS rebinding 窗口（生产应固定解析结果或走统一出口代理）；发布与向量写入不是同一事务，靠一致性巡检做最终收敛（生产可再引入 outbox/重试队列）；rerank 已接百炼 DashScope，但默认关闭（`dolphin.knowledge.retrieval.rerank-enabled`），且 Coding Plan Key 可能不覆盖 rerank，可用 `DOLPHIN_RERANK_API_KEY` 单独配置；真实效果需有 Key 的环境做 live 验证；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean 并实现 `VectorStoreInventory`。
+> 边界：支持文本/Markdown 粘贴、.txt/.md/.pdf/.docx/图片上传与 http/https URL 抓取；扫描件/图片 OCR 走可插拔 `OcrEngine`（默认关闭；`HttpOcrEngine` 为 OpenAI 兼容多模态协议，`model` 必须是支持图片的模型——内网网关的 `auto` 可能路由到纯文本模型，需部署方确认）；不支持旧版 .doc；SSRF 防护是抓取前解析校验，仍存在 DNS rebinding 窗口（生产应固定解析结果或走统一出口代理）；发布与向量写入不是同一事务，靠一致性巡检做最终收敛（生产可再引入 outbox/重试队列）；rerank 已接百炼 DashScope，但默认关闭（`dolphin.knowledge.retrieval.rerank-enabled`），且 Coding Plan Key 可能不覆盖 rerank，可用 `DOLPHIN_RERANK_API_KEY` 单独配置；真实效果需有 Key 的环境做 live 验证；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean 并实现 `VectorStoreInventory`。
 
 ### 结单后异步质检
 
