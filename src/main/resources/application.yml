@@ -245,6 +245,21 @@ dolphin:
       feedback-min-factor: ${DOLPHIN_KNOWLEDGE_FEEDBACK_MIN_FACTOR:0.8}
       feedback-max-factor: ${DOLPHIN_KNOWLEDGE_FEEDBACK_MAX_FACTOR:1.2}
 
+  # ---- 向量库(默认内存快照;生产可切 Qdrant REST,零第三方依赖)-----------------
+  rag:
+    # simple=内存 SimpleVectorStore + 文件快照(默认) | qdrant=外部 Qdrant
+    vector-store: ${DOLPHIN_VECTOR_STORE:simple}
+    # 仅 simple 模式使用:文件快照路径(内含 embedding,重启免重复调用)
+    vector-store-path: ${DOLPHIN_VECTOR_STORE_PATH:./data/vector-store.json}
+    qdrant:
+      url: ${DOLPHIN_QDRANT_URL:http://localhost:6333}
+      collection: ${DOLPHIN_QDRANT_COLLECTION:dolphin_knowledge}
+      # Qdrant Cloud/网关鉴权;本地无鉴权留空
+      api-key: ${DOLPHIN_QDRANT_API_KEY:}
+      # 向量维度(需与 embedding 模型一致,text-embedding-v4 默认 1024)
+      dimension: ${DOLPHIN_QDRANT_DIMENSION:1024}
+      timeout-seconds: ${DOLPHIN_QDRANT_TIMEOUT_SECONDS:10}
+
   # ---- 审计保留(合规:到期删除,避免无限增长)--------------------------------
   audit:
     # 保留天数;<=0=不清理

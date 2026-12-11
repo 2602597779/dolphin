@@ -820,7 +820,7 @@ DOLPHIN_KNOWLEDGE_RERANK_MIN_SCORE=0.1
 
 默认每小时巡检一次并自动修复（`dolphin.knowledge.consistency.*`），也可手动走只读/修复接口。指标：`dolphin.knowledge.index.missing/orphan/unindexed/model_mismatch/stale_ledger` 与 `dolphin.knowledge.index.repairs{type=reindex|orphan}`。修复是幂等的（按 chunkId 覆盖写、按 ID 精确删），结构性问题（发布版本记录缺失/无 chunk）只报告不猜测修复。
 
-> 边界：支持文本/Markdown 粘贴、.txt/.md/.pdf/.docx/图片上传与 http/https URL 抓取；扫描件/图片 OCR 走可插拔 `OcrEngine`（默认关闭；`HttpOcrEngine` 为 OpenAI 兼容多模态协议，`model` 必须是支持图片的模型——内网网关的 `auto` 可能路由到纯文本模型，需部署方确认）；不支持旧版 .doc；SSRF 防护是抓取前解析校验，仍存在 DNS rebinding 窗口（生产应固定解析结果或走统一出口代理）；发布与向量写入不是同一事务，靠一致性巡检做最终收敛（生产可再引入 outbox/重试队列）；rerank 已接百炼 DashScope，但默认关闭（`dolphin.knowledge.retrieval.rerank-enabled`），且 Coding Plan Key 可能不覆盖 rerank，可用 `DOLPHIN_RERANK_API_KEY` 单独配置；真实效果需有 Key 的环境做 live 验证；向量库为 `SimpleVectorStore`，迁移 pgvector/Qdrant 只需替换 `VectorStore` Bean 并实现 `VectorStoreInventory`。
+> 边界：支持文本/Markdown 粘贴、.txt/.md/.pdf/.docx/图片上传与 http/https URL 抓取；扫描件/图片 OCR 走可插拔 `OcrEngine`（默认关闭；`HttpOcrEngine` 为 OpenAI 兼容多模态协议，`model` 必须是支持图片的模型——内网网关的 `auto` 可能路由到纯文本模型，需部署方确认）；不支持旧版 .doc；SSRF 防护是抓取前解析校验，仍存在 DNS rebinding 窗口（生产应固定解析结果或走统一出口代理）；发布与向量写入不是同一事务，靠一致性巡检做最终收敛（生产可再引入 outbox/重试队列）；rerank 已接百炼 DashScope，但默认关闭（`dolphin.knowledge.retrieval.rerank-enabled`），且 Coding Plan Key 可能不覆盖 rerank，可用 `DOLPHIN_RERANK_API_KEY` 单独配置；真实效果需有 Key 的环境做 live 验证；向量库默认 `SimpleVectorStore`（内存 + 文件快照）；设 `dolphin.rag.vector-store=qdrant` 可切换为零第三方依赖的 Qdrant REST 适配（自动建 collection、chunkId→UUID 确定性映射、Spring AI filter 下推、scroll 枚举 ID），本机无 Qdrant 实例，协议层已用假服务验证，未做真实集群 live 验证（`DOLPHIN_VECTOR_STORE` / `DOLPHIN_QDRANT_URL` / `DOLPHIN_QDRANT_API_KEY`）。
 
 ### 结单后异步质检
 

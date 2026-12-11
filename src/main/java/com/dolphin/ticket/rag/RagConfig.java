@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,8 +15,8 @@ import org.springframework.context.annotation.Configuration;
 /**
  * RAG 基础设施配置。
  *
- * <p>当前使用 Spring AI 内置的 {@link SimpleVectorStore}(内存 + 余弦相似度),
- * 个人项目数据量(千级向量)下完全够用;后续切换 Qdrant/pgvector 只需替换此 Bean,
+ * <p>默认使用 Spring AI 内置的 {@link SimpleVectorStore}(内存 + 余弦相似度);
+ * {@code dolphin.rag.vector-store=qdrant} 时切换为 {@link QdrantVectorStore}(REST,零第三方依赖),
  * 上层 {@link TicketRetriever}/{@code KnowledgeIndexer} 面向 VectorStore 接口编程,无需改动。
  *
  * <p>构建后立即从文件快照恢复({@link VectorStoreFilePersistence}):快照内含 embedding,
@@ -27,7 +28,20 @@ public class RagConfig {
     private static final Logger log = LoggerFactory.getLogger(RagConfig.class);
 
     @Bean
-    public VectorStore vectorStore(EmbeddingModel embeddingModel, VectorStoreFilePersistence persistence) {
+    public VectorStore vectorStore(EmbeddingModel embeddingModel,
+                                   VectorStoreFilePersistence persistence,
+                                   ObjectMapper objectMapper,
+                                   @Value("${dolphin.rag.vector-store:simple}") String vectorStoreKind,
+                                   @Value("${dolphin.rag.qdrant.url:http://localhost:6333}") String qdrantUrl,
+                                   @Value("${dolphin.rag.qdrant.collection:dolphin_knowledge}") String qdrantCollection,
+                                   @Value("${dolphin.rag.qdrant.api-key:}") String qdrantApiKey,
+                                   @Value("${dolphin.rag.qdrant.dimension:1024}") int qdrantDimension,
+                                   @Value("${dolphin.rag.qdrant.timeout-seconds:10}") int qdrantTimeoutSeconds) {
+        if ("qdrant".equalsIgnoreCase(vectorStoreKind)) {
+            log.info("[kb] 向量库=qdrant url={} collection={}", qdrantUrl, qdrantCollection);
+            return new QdrantVectorStore(embeddingModel, objectMapper, qdrantUrl,
+                    qdrantCollection, qdrantApiKey, qdrantDimension, qdrantTimeoutSeconds);
+        }
         SimpleVectorStore store = new InspectableSimpleVectorStore(embeddingModel);
         persistence.loadInto(store);
         return store;
