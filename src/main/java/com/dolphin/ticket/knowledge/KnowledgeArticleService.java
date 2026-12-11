@@ -16,6 +16,7 @@ import com.dolphin.ticket.knowledge.repo.KbChunkEntity;
 import com.dolphin.ticket.knowledge.repo.KbChunkRepository;
 import com.dolphin.ticket.knowledge.repo.KbFeedbackEntity;
 import com.dolphin.ticket.knowledge.repo.KbFeedbackRepository;
+import com.dolphin.ticket.knowledge.repo.KbIndexOutboxEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -58,6 +59,7 @@ public class KnowledgeArticleService {
     private final KnowledgeCleaner cleaner;
     private final MarkdownChunker chunker;
     private final KnowledgeIndexer indexer;
+    private final KnowledgeIndexOutboxService indexOutbox;
     private final KnowledgeAclService aclService;
     private final KnowledgeProperties properties;
     private final AuditLogger auditLogger;
@@ -69,7 +71,8 @@ public class KnowledgeArticleService {
                                    KbChunkRepository chunkRepository,
                                    KbFeedbackRepository feedbackRepository,
                                    KnowledgeCleaner cleaner, MarkdownChunker chunker,
-                                   KnowledgeIndexer indexer, KnowledgeAclService aclService,
+                                   KnowledgeIndexer indexer, KnowledgeIndexOutboxService indexOutbox,
+                                   KnowledgeAclService aclService,
                                    KnowledgeProperties properties, AuditLogger auditLogger,
                                    ApplicationEventPublisher eventPublisher, Clock clock) {
         this.articleRepository = articleRepository;
@@ -79,6 +82,7 @@ public class KnowledgeArticleService {
         this.cleaner = cleaner;
         this.chunker = chunker;
         this.indexer = indexer;
+        this.indexOutbox = indexOutbox;
         this.aclService = aclService;
         this.properties = properties;
         this.auditLogger = auditLogger;
@@ -209,18 +213,21 @@ public class KnowledgeArticleService {
                 .findByArticleIdAndVersion(articleId, article.getVersion())
                 .orElseThrow(() -> new IllegalStateException("文章版本不存在"));
         Integer previous = article.getPublishedVersion();
-        int indexed = indexer.index(article, version);
         version.setStatus(KbArticleEntity.STATUS_PUBLISHED);
         versionRepository.save(version);
         Instant now = clock.instant();
         article.publish(reviewer == null ? "system" : reviewer.id(), now,
                 now.plus(properties.getGovernance().getReviewInterval()));
         articleRepository.save(article);
+        List<Long> outboxIds = new ArrayList<>();
+        outboxIds.add(indexOutbox.enqueue(KbIndexOutboxEntity.OP_PUBLISH,
+                articleId, article.getVersion()));
         if (previous != null && previous != article.getVersion()) {
-            indexer.remove(articleId, previous);
+            outboxIds.add(indexOutbox.enqueue(KbIndexOutboxEntity.OP_REMOVE, articleId, previous));
         }
+        indexOutbox.dispatchAfterCommit(outboxIds);
         auditLogger.log(articleId, "kb-publish",
-                "version=" + article.getVersion() + " chunks=" + indexed, reviewer);
+                "version=" + article.getVersion() + " index=queued", reviewer);
         notifyAfterCommit("知识已发布: " + article.getTitle(),
                 "articleId=" + articleId + "\nversion=" + article.getVersion()
                         + "\nreviewer=" + (reviewer == null ? "system" : reviewer.id())
@@ -258,7 +265,7 @@ public class KnowledgeArticleService {
         article.archive(clock.instant());
         articleRepository.save(article);
         if (published != null) {
-            indexer.remove(articleId, published);
+            indexOutbox.enqueueAndDispatch(KbIndexOutboxEntity.OP_REMOVE, articleId, published);
         }
         auditLogger.log(articleId, "kb-archive", "version=" + published, principal);
         return toView(article);
@@ -388,11 +395,11 @@ public class KnowledgeArticleService {
         articleRepository.save(article);
         KbArticleVersionEntity version = saveVersion(article, cleaned, "种子知识", "system", now);
         replaceChunks(article, chunks, now);
-        indexer.index(article, version);
         version.setStatus(KbArticleEntity.STATUS_PUBLISHED);
         versionRepository.save(version);
         article.publish("system", now, now.plus(properties.getGovernance().getReviewInterval()));
         articleRepository.save(article);
+        indexOutbox.enqueueAndDispatch(KbIndexOutboxEntity.OP_PUBLISH, article.getId(), version.getVersion());
     }
 
     /** 全量重建:按版本正文重新分块并索引所有已发布文章 */

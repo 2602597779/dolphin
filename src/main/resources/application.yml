@@ -184,6 +184,14 @@ dolphin:
       timeout-seconds: ${DOLPHIN_KNOWLEDGE_OCR_TIMEOUT_SECONDS:180}
       max-pages: ${DOLPHIN_KNOWLEDGE_OCR_MAX_PAGES:50}
       dpi: ${DOLPHIN_KNOWLEDGE_OCR_DPI:200}
+    # 索引 outbox:发布/归档事务只落待办,向量写入提交后执行;失败由定时任务重试。
+    outbox:
+      enabled: ${DOLPHIN_KNOWLEDGE_OUTBOX_ENABLED:true}
+      scan-interval: ${DOLPHIN_KNOWLEDGE_OUTBOX_SCAN_INTERVAL:10s}
+      initial-delay: ${DOLPHIN_KNOWLEDGE_OUTBOX_INITIAL_DELAY:5s}
+      batch-size: ${DOLPHIN_KNOWLEDGE_OUTBOX_BATCH_SIZE:20}
+      max-attempts: ${DOLPHIN_KNOWLEDGE_OUTBOX_MAX_ATTEMPTS:5}
+      stale-after: ${DOLPHIN_KNOWLEDGE_OUTBOX_STALE_AFTER:5m}
     # URL 抓取(SSRF 防护默认开启;测试/内网演示可显式关闭)
     url-fetch:
       enabled: ${DOLPHIN_KNOWLEDGE_URL_FETCH_ENABLED:true}

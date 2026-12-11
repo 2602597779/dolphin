@@ -50,6 +50,9 @@ public class KnowledgeProperties {
     /** OCR 参数(图片/扫描件 PDF) */
     private Ocr ocr = new Ocr();
 
+    /** 索引 outbox 参数(发布/归档后的向量写入重试) */
+    private Outbox outbox = new Outbox();
+
     /** URL 抓取参数 */
     private UrlFetch urlFetch = new UrlFetch();
 
@@ -167,6 +170,14 @@ public class KnowledgeProperties {
 
     public void setOcr(Ocr ocr) {
         this.ocr = ocr;
+    }
+
+    public Outbox getOutbox() {
+        return outbox;
+    }
+
+    public void setOutbox(Outbox outbox) {
+        this.outbox = outbox;
     }
 
     public UrlFetch getUrlFetch() {
@@ -398,6 +409,80 @@ public class KnowledgeProperties {
 
         public void setAutoRepair(boolean autoRepair) {
             this.autoRepair = autoRepair;
+        }
+    }
+
+    /**
+     * 索引 outbox:发布/归档落待办,向量写入在事务提交后执行,失败异步重试。
+     *
+     * <p>{@code max-attempts} 为最大消费次数;达到后置 FAILED 留痕,不再自动重试。
+     */
+    public static class Outbox {
+
+        /** 是否启用定时消费(关闭后仍会在提交后立即尝试一次) */
+        private boolean enabled = true;
+
+        /** 定时消费周期 */
+        private String scanInterval = "10s";
+
+        /** 启动后首次消费延迟 */
+        private String initialDelay = "5s";
+
+        /** 单次消费行数上限 */
+        private int batchSize = 20;
+
+        /** 最大消费次数(含首次) */
+        private int maxAttempts = 5;
+
+        /** PROCESSING 超过该时长视为滞留并回收 */
+        private java.time.Duration staleAfter = java.time.Duration.ofMinutes(5);
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getScanInterval() {
+            return scanInterval;
+        }
+
+        public void setScanInterval(String scanInterval) {
+            this.scanInterval = scanInterval;
+        }
+
+        public String getInitialDelay() {
+            return initialDelay;
+        }
+
+        public void setInitialDelay(String initialDelay) {
+            this.initialDelay = initialDelay;
+        }
+
+        public int getBatchSize() {
+            return batchSize;
+        }
+
+        public void setBatchSize(int batchSize) {
+            this.batchSize = batchSize;
+        }
+
+        public int getMaxAttempts() {
+            return maxAttempts;
+        }
+
+        public void setMaxAttempts(int maxAttempts) {
+            this.maxAttempts = maxAttempts;
+        }
+
+        public java.time.Duration getStaleAfter() {
+            return staleAfter;
+        }
+
+        public void setStaleAfter(java.time.Duration staleAfter) {
+            this.staleAfter = staleAfter;
         }
     }
 
