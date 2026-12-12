@@ -168,4 +168,24 @@ class HttpCloudApiTest {
         transport.responses.add(new HttpResult(200, "not-json"));
         assertThrows(IllegalStateException.class, () -> api.getInstanceSnapshot("i-1"));
     }
+
+    @Test
+    void read401And429_failExplicitlyInsteadOfLookingLikeEmpty() {
+        transport.responses.add(new HttpResult(401, "unauthorized"));
+        assertThrows(IllegalStateException.class, () -> api.getInstanceSnapshot("i-1"));
+
+        transport.responses.add(new HttpResult(429, "rate limited"));
+        assertThrows(IllegalStateException.class, () -> api.queryRefundRecord("o-1"));
+    }
+
+    @Test
+    void write401And429_failExplicitlyWithoutRetry() {
+        transport.responses.add(new HttpResult(401, "unauthorized"));
+        assertThrows(IllegalStateException.class, () -> api.restartInstance("i-1"));
+
+        transport.responses.add(new HttpResult(429, "rate limited"));
+        assertThrows(IllegalStateException.class, () -> api.refundOrder("o-1"));
+
+        assertEquals(2, transport.calls.size());
+    }
 }

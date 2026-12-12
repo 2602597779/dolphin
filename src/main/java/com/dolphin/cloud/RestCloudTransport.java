@@ -1,6 +1,7 @@
 package com.dolphin.cloud;
 
 import com.dolphin.ticket.service.HttpTransport;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
@@ -15,10 +16,11 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /**
- * {@link HttpTransport} 的 Spring RestClient 实现:集中处理建连/读超时、鉴权头与重试策略,
- * 使 {@code HttpCloudApi} 保持纯映射。
+ * {@link HttpTransport} 的 Spring RestClient 实现:集中处理建连/读超时、鉴权签名、熔断、
+ * 指标与重试策略,使 {@code HttpCloudApi} 保持纯映射。
  *
  * <p>重试策略(按 HTTP method 区分,配置见 {@code dolphin.cloud.retry.read-max-attempts}):
  * <ul>
@@ -29,32 +31,50 @@ import java.util.Map;
  *       (clientToken 幂等由受理方保证,提交方盲目重试会造成重复重启/重复退款)。</li>
  * </ul>
  *
- * <p>对外契约:凡是网关<b>有 HTTP 响应</b>的一律把状态码原样带回 {@link HttpTransport.HttpResult}
- * (含 4xx/5xx,语义判定归 HttpCloudApi);<b>无响应</b>(连接失败/超时,重试耗尽)才抛异常。
- * 鉴权:{@code none}(mock 网关) / {@code bearer}(固定 token);{@code ak-sk} 显式拒绝——
- * 没有统一签名标准,宁可启动失败也不以无凭证状态访问真实云。
+ * <p>鉴权:{@code none}(mock 网关) / {@code bearer}(固定 token) / {@code ak-sk}(华为云
+ * SDK-HMAC-SHA256)。签名由 {@link CloudSigner} 在请求拦截器里逐请求附加;凭证缺失在装配期
+ * 显式失败,绝不以无凭证状态访问真实云。
+ *
+ * <p>熔断与指标:连续失败(连接失败/超时/5xx)达阈值后快速失败,半开探测恢复;每次 exchange
+ * 记录 {@code dolphin.cloud.requests{method,outcome}} 与 {@code dolphin.cloud.request.duration{method}}。
  */
 public class RestCloudTransport implements HttpTransport {
 
     private static final Logger log = LoggerFactory.getLogger(RestCloudTransport.class);
+    private static final String METRIC_REQUESTS = "dolphin.cloud.requests";
+    private static final String METRIC_DURATION = "dolphin.cloud.request.duration";
 
     private final RestClient restClient;
     private final String baseUrl;
     private final int readMaxAttempts;
+    private final CloudCircuitBreaker circuitBreaker;
+    private final MeterRegistry meterRegistry;
 
-    /** 生产构造器:超时/鉴权/重试参数全部来自 {@code dolphin.cloud.*} 配置 */
-    public RestCloudTransport(CloudApiProperties properties) {
-        this(buildRestClient(properties), properties.getBaseUrl(), properties.getRetry().getReadMaxAttempts());
+    /** 生产构造器:超时/鉴权/重试/熔断参数全部来自 {@code dolphin.cloud.*} 配置 */
+    public RestCloudTransport(CloudApiProperties properties, MeterRegistry meterRegistry) {
+        this(buildRestClient(properties), properties.getBaseUrl(), properties.getRetry().getReadMaxAttempts(),
+                CloudCircuitBreaker.of(properties.getCircuitBreaker().isEnabled(),
+                        properties.getCircuitBreaker().getFailureThreshold(),
+                        properties.getCircuitBreaker().getOpenDuration(),
+                        java.time.Clock.systemUTC()),
+                meterRegistry);
     }
 
-    /** 测试/定制构造器:注入外部构建的 RestClient(如 MockRestServiceServer 绑定) */
+    /** 测试/定制构造器:注入外部构建的 RestClient(如 MockRestServiceServer 绑定),关闭熔断与指标 */
     RestCloudTransport(RestClient restClient, String baseUrl, int readMaxAttempts) {
+        this(restClient, baseUrl, readMaxAttempts, CloudCircuitBreaker.disabled(), null);
+    }
+
+    RestCloudTransport(RestClient restClient, String baseUrl, int readMaxAttempts,
+                       CloudCircuitBreaker circuitBreaker, MeterRegistry meterRegistry) {
         this.restClient = restClient;
         this.baseUrl = trimTrailingSlash(baseUrl);
         this.readMaxAttempts = Math.max(1, readMaxAttempts);
+        this.circuitBreaker = circuitBreaker;
+        this.meterRegistry = meterRegistry;
     }
 
-    /** 组装生产 RestClient:JDK HttpClient 承载连接/读超时,鉴权头按 mode 配置 */
+    /** 组装生产 RestClient:JDK HttpClient 承载连接/读超时,签名拦截器逐请求附加鉴权头 */
     static RestClient buildRestClient(CloudApiProperties properties) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(properties.getConnectTimeout())
@@ -62,27 +82,51 @@ public class RestCloudTransport implements HttpTransport {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(properties.getReadTimeout());
         RestClient.Builder builder = RestClient.builder().requestFactory(requestFactory);
-        applyAuth(builder, properties.getAuth());
+        applySigner(builder, createSigner(properties.getAuth()));
         return builder.build();
     }
 
-    /** 按鉴权 mode 附加默认头;非法/未实现的 mode 在装配期显式失败 */
-    static void applyAuth(RestClient.Builder builder, CloudApiProperties.Auth auth) {
-        switch (auth.getMode()) {
-            case "none" -> {
-                // mock 网关不鉴权
-            }
-            case "bearer" -> builder.defaultHeader("Authorization", "Bearer " + auth.getToken());
-            case "ak-sk" -> throw new IllegalStateException(
-                    "dolphin.cloud.auth.mode=ak-sk 尚未实现签名算法:显式拒绝启动,"
-                            + "绝不以无凭证状态访问真实云(凭证只从环境变量/密钥服务注入)");
+    /** 按鉴权 mode 创建签名器;非法/未实现的 mode 在装配期显式失败 */
+    static CloudSigner createSigner(CloudApiProperties.Auth auth) {
+        return switch (auth.getMode()) {
+            case "none" -> CloudSigner.none();
+            case "bearer" -> new BearerCloudSigner(auth.getToken());
+            case "ak-sk" -> new HuaweiCloudSigner(auth.getAccessKey(), auth.getSecretKey());
             default -> throw new IllegalStateException(
                     "未知鉴权 mode: " + auth.getMode() + " —— 仅支持 none | bearer | ak-sk");
-        }
+        };
+    }
+
+    /** 把签名器挂到 RestClient 请求拦截器:method/URI/body 在发送前才最终确定 */
+    static void applySigner(RestClient.Builder builder, CloudSigner signer) {
+        builder.requestInterceptor((request, body, execution) -> {
+            signer.sign(request, body);
+            return execution.execute(request, body);
+        });
     }
 
     @Override
     public HttpResult exchange(HttpCall call) {
+        long startNanos = System.nanoTime();
+        try {
+            circuitBreaker.acquire();
+        } catch (CloudCircuitBreaker.CircuitOpenException e) {
+            recordMetric(call.method(), "circuit_open", startNanos);
+            throw e;
+        }
+        try {
+            HttpResult result = doExchange(call);
+            circuitBreaker.onResponse(result.status());
+            recordMetric(call.method(), outcome(result.status()), startNanos);
+            return result;
+        } catch (RuntimeException e) {
+            circuitBreaker.onNetworkFailure();
+            recordMetric(call.method(), "network_error", startNanos);
+            throw e;
+        }
+    }
+
+    private HttpResult doExchange(HttpCall call) {
         boolean isRead = "GET".equals(call.method());
         int maxAttempts = isRead ? readMaxAttempts : 1;
         for (int attempt = 1; ; attempt++) {
@@ -112,6 +156,22 @@ public class RestCloudTransport implements HttpTransport {
                         attempt, maxAttempts, call.method(), call.path(), e.getMessage());
             }
         }
+    }
+
+    private static String outcome(int status) {
+        if (status >= 500) {
+            return "server_error";
+        }
+        return status >= 400 ? "client_error" : "success";
+    }
+
+    private void recordMetric(String method, String outcome, long startNanos) {
+        if (meterRegistry == null) {
+            return;
+        }
+        meterRegistry.counter(METRIC_REQUESTS, "method", method, "outcome", outcome).increment();
+        meterRegistry.timer(METRIC_DURATION, "method", method)
+                .record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
     }
 
     /** 拼接完整 URL:baseUrl + 路径(已模板替换) + 查询参数(UTF-8 编码) */

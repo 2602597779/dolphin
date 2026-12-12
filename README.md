@@ -958,6 +958,23 @@ mvn spring-boot:run -Dspring-boot.run.profiles=offline \
 
 > 回归口径：默认 `direct` 通道下 `demo/walkthrough.sh` 七幕全通（含第六幕 webhook → 异步诊断），通知改造对主流程零回归；`mq` 通道只替换通知投递实现，工单状态迁移与 `timeline` 完全一致。
 
+### 云服务 OpenAPI 接入：`provider=sim|http` + 签名 + 熔断
+
+工单执行/验证不直接依赖云厂商 SDK，而是依赖 `CloudApi` 契约：
+
+| `dolphin.cloud.provider` | 实现 | 说明 |
+|---|---|---|
+| `sim`（默认） | `CloudApiService` | 进程内模拟器，忠实模拟「控制面受理 ≠ 数据面生效」，离线演示与单测使用 |
+| `http` | `HttpCloudApi` + `RestCloudTransport` | 真实 HTTP；目标可以是本应用 `/__mock` 网关（全链路离线验证），也可以是真实云/平台网关 |
+
+- **路径可配**：`dolphin.cloud.paths.*` 换网关/API 版本不改 Java；`base-url` 由 `DOLPHIN_CLOUD_BASE_URL` 注入。
+- **三种鉴权**：`none`（mock）/ `bearer`（固定 token）/ `ak-sk`（华为云 SDK-HMAC-SHA256，`CloudSigner` 逐请求签名，含 canonical query 排序与 body 摘要）。凭证缺失在启动期显式失败，绝不无凭证访问真实云。
+- **读重试、写不重试**：GET 对连接失败/5xx 有限重试；POST 单次发出，避免重复重启/退款。
+- **熔断**：连续失败（连接失败/超时/5xx，4xx 不计）达 `failure-threshold` 后快速失败，`open-duration` 后半开单探测恢复。
+- **指标**：`dolphin_cloud_requests_total{method,outcome}`、`dolphin_cloud_request_duration_seconds{method}`。
+
+> 诚实边界：`http` 链路已用本进程 `/__mock` 网关做真实 HTTP 全链路验证（`HttpCloudApiIntegrationTest`），但**未对接真实云厂商账号**；`ak-sk` 签名以固定时钟向量 + 独立重算校验，真实网关联调仍需网关地址与 AK/SK。
+
 ### 多实例就绪：四处接口留口（`com.dolphin.cluster`）
 
 单机跑得很好，但横向扩到多实例时，有四处**进程内状态**会出问题：两个实例各自发号可能撞号、SLA 巡检会重复处置同一张单、会话状态只活在进程内存里、任务队列只在自己进程内。本项目没有引入真实中间件，而是沿用 `NotifySender` 的同一范式——**接口 + 默认进程内实现 + 配置切换**——把这四处抽出来；将来接 Redis / 号段服务 / MQ 时只换实现类，调用方一行不动。之后的「D5 持久化」又给**会话存储**与**任务队列**各补了第二套真实实现（直接落在项目自带的 H2/关系库里，不引任何中间件），两套实现之间用配置切换，默认仍是进程内那套。

@@ -35,6 +35,40 @@ public class CloudApiProperties {
     private final Auth auth = new Auth();
     private final Probe probe = new Probe();
     private final Paths paths = new Paths();
+    private final CircuitBreaker circuitBreaker = new CircuitBreaker();
+
+    /** 出站熔断:连续失败达阈值即快速失败,避免网关故障时耗尽调用方线程 */
+    public static class CircuitBreaker {
+        private boolean enabled = true;
+        /** 连续失败阈值(连接失败/超时/5xx;4xx 不计) */
+        private int failureThreshold = 5;
+        /** 打开后多久进入半开探测 */
+        private Duration openDuration = Duration.ofSeconds(30);
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public int getFailureThreshold() {
+            return failureThreshold;
+        }
+
+        public void setFailureThreshold(int failureThreshold) {
+            this.failureThreshold = failureThreshold;
+        }
+
+        public Duration getOpenDuration() {
+            return openDuration;
+        }
+
+        public void setOpenDuration(Duration openDuration) {
+            this.openDuration = openDuration;
+        }
+    }
 
     /** 重试策略:只对读方法生效,写方法绝不自动重试(避免重复重启/重复退款) */
     public static class Retry {
@@ -231,5 +265,9 @@ public class CloudApiProperties {
 
     public Paths getPaths() {
         return paths;
+    }
+
+    public CircuitBreaker getCircuitBreaker() {
+        return circuitBreaker;
     }
 }

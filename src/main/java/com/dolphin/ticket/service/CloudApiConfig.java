@@ -2,6 +2,7 @@ package com.dolphin.ticket.service;
 
 import com.dolphin.cloud.CloudApiProperties;
 import com.dolphin.cloud.RestCloudTransport;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,10 +87,13 @@ public class CloudApiConfig {
      */
     @Bean("httpCloudApi")
     @ConditionalOnProperty(name = "dolphin.cloud.provider", havingValue = "http")
-    public CloudApi httpCloudApi() {
-        log.info("装配 HTTP 云数据源: base-url={}, connectTimeout={}, readTimeout={}, readMaxAttempts={}",
-                properties.getBaseUrl(), properties.getConnectTimeout(),
-                properties.getReadTimeout(), properties.getRetry().getReadMaxAttempts());
-        return new HttpCloudApi(new RestCloudTransport(properties), properties);
+    public CloudApi httpCloudApi(MeterRegistry meterRegistry) {
+        log.info("装配 HTTP 云数据源: base-url={}, authMode={}, connectTimeout={}, readTimeout={}, "
+                        + "readMaxAttempts={}, circuitBreaker={}",
+                properties.getBaseUrl(), properties.getAuth().getMode(),
+                properties.getConnectTimeout(), properties.getReadTimeout(),
+                properties.getRetry().getReadMaxAttempts(),
+                properties.getCircuitBreaker().isEnabled());
+        return new HttpCloudApi(new RestCloudTransport(properties, meterRegistry), properties);
     }
 }

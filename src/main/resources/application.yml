@@ -332,6 +332,11 @@ dolphin:
     retry:
       # 只对读方法生效;写方法绝不自动重试(避免重复重启/重复退款)
       read-max-attempts: ${DOLPHIN_CLOUD_READ_MAX_ATTEMPTS:2}
+    # 出站熔断:连续失败(连接失败/超时/5xx)达阈值快速失败,半开探测恢复;4xx 不计失败
+    circuit-breaker:
+      enabled: ${DOLPHIN_CLOUD_CIRCUIT_BREAKER_ENABLED:true}
+      failure-threshold: ${DOLPHIN_CLOUD_CIRCUIT_BREAKER_THRESHOLD:5}
+      open-duration: ${DOLPHIN_CLOUD_CIRCUIT_BREAKER_OPEN_DURATION:PT30S}
     auth:
       # none=不鉴权 | bearer=固定 token | ak-sk=AK/SK 签名
       mode: ${DOLPHIN_CLOUD_AUTH_MODE:none}
