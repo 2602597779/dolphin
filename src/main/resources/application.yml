@@ -62,12 +62,12 @@ dolphin:
         product: 模型推理服务
         context-template: "推理服务触发限流,uid={uid},model={model},429 速率超过 0.1 次/秒,请结合配额与服务状态给出诊断。"
 
-  # ---- 通知通道(MQ 语义:缓冲/限速/重试/死信;默认直发,一行切换)----------------
-  # 诚实边界:进程内实现(内存队列+单消费者线程),不是真实消息中间件——
-  # 重启丢未消费消息、不支持多实例分发,这正是生产换 RocketMQ 的理由;
-  # 接口 com.dolphin.notify.NotifySender 已留口,换真实 MQ 只换实现,调用方零改动。
+  # ---- 通知通道(direct 直发 / mq 进程内语义 / rocketmq 真实中间件)------------------
+  # 诚实边界:mq 是进程内实现(内存队列+单消费者线程),重启丢未消费消息、不支持多实例;
+  # rocketmq 才是生产选型:消息持久化、重启不丢、消费组分摊,消费失败由 MQ 重投。
+  # 接口 com.dolphin.notify.NotifySender 已留口,三种通道调用方零改动。
   notify:
-    # direct=同步直发(既有语义,offline 演示/测试默认) | mq=进程内 MQ 语义
+    # direct=同步直发(既有语义,offline 演示/测试默认) | mq=进程内 MQ 语义 | rocketmq=真实 RocketMQ
     channel: ${DOLPHIN_NOTIFY_CHANNEL:direct}
     # mq 模式缓冲队列容量(有界):满即拒绝(旁路可丢,不阻塞主流程),计数 dolphin.notify.queue.dropped
     queue-capacity: ${DOLPHIN_NOTIFY_QUEUE_CAPACITY:200}
@@ -77,6 +77,14 @@ dolphin:
     max-retries: ${DOLPHIN_NOTIFY_MAX_RETRIES:2}
     # 线性退避基数(毫秒):第 n 次重试前等待 retry-backoff-ms × n
     retry-backoff-ms: ${DOLPHIN_NOTIFY_RETRY_BACKOFF_MS:1000}
+    # rocketmq 通道:channel=rocketmq 时启动失败即快速失败(不静默降级为直发)
+    rocketmq:
+      nameserver: ${DOLPHIN_ROCKETMQ_NAMESERVER:127.0.0.1:9876}
+      topic: ${DOLPHIN_ROCKETMQ_TOPIC:dolphin-notify}
+      tag: ${DOLPHIN_ROCKETMQ_TAG:notify}
+      producer-group: ${DOLPHIN_ROCKETMQ_PRODUCER_GROUP:dolphin-notify-producer}
+      consumer-group: ${DOLPHIN_ROCKETMQ_CONSUMER_GROUP:dolphin-notify-consumer}
+      send-timeout-ms: ${DOLPHIN_ROCKETMQ_SEND_TIMEOUT_MS:3000}
 
   # ---- IM 审批回调(阶段5:审批闭环做进 IM;平台无关入口 + 钉钉参考实现)------------
   # 坚守边界:适配器只做「平台私有协议 → 标准审批指令」的翻译与来源校验,
@@ -140,14 +148,25 @@ dolphin:
 
   # ---- API 限流 + 租户配额(第一梯队 3)---------------------------------------
   # 按凭证固定窗口计数:客户按租户、运营按人员,未认证按 IP;超限 429 + Retry-After。
-  # 诚实边界:计数在进程内,多实例部署时实际放行量=配置值×节点数,生产换 Redis/网关。
   rate-limit:
     enabled: ${DOLPHIN_RATE_LIMIT_ENABLED:true}
+    # local=进程内(默认,单实例精确) | redis=共享计数(多实例一致)
+    store: ${DOLPHIN_RATE_LIMIT_STORE:local}
+    # Redis 不可用时:local=降级本地计数(默认,可用性优先) | deny=拒绝(配额严格)
+    fallback: ${DOLPHIN_RATE_LIMIT_FALLBACK:local}
     # 单凭证单窗口请求数(默认 120/min,覆盖轮询场景;演示可调大)
     capacity: ${DOLPHIN_RATE_LIMIT_CAPACITY:120}
     window: ${DOLPHIN_RATE_LIMIT_WINDOW:1m}
     # 每租户每日提交工单上限(0=不限);防单租户刷爆受理队列
     tenant-daily-quota: ${DOLPHIN_RATE_LIMIT_TENANT_DAILY_QUOTA:500}
+    redis:
+      host: ${DOLPHIN_REDIS_HOST:localhost}
+      port: ${DOLPHIN_REDIS_PORT:6379}
+      # 凭证只从环境变量注入
+      password: ${DOLPHIN_REDIS_PASSWORD:}
+      database: ${DOLPHIN_REDIS_DATABASE:0}
+      timeout: ${DOLPHIN_REDIS_TIMEOUT:2s}
+      key-prefix: ${DOLPHIN_REDIS_KEY_PREFIX:dolphin:rate-limit:}
 
   # ---- 知识库摄取与治理(第一梯队 4)-----------------------------------------
   knowledge:

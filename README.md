@@ -924,22 +924,25 @@ cd deploy && docker compose up -d --build
 - **PII 脱敏**：审计落库/日志与钉钉通知在出站前统一掩码手机号、邮箱、18 位身份证（`PiiMasker`）；工单原文仍按原样落库供客服处理，脱敏只作用于长期留存/跨系统外发文本。
 - **审计保留**：`AuditRetentionJob` 每天按 `dolphin.audit.retention-days`（默认 180，<=0 不清理）删除过期审计行，`V8` 补 `audit_log(at)` 索引；删除量指标 `dolphin_audit_retention_deleted_total`。
 
-> 诚实边界：限流计数在进程内，单实例精确；多实例部署时实际放行量 = 配置值 × 节点数，生产应换 Redis/网关限流（过滤器接口不变）。工单原文未做数据库加密，属于后续密钥管理/字段级加密范畴。
+- **分布式限流（可选）**：`dolphin.rate-limit.store=local|redis` 切换计数后端。`redis` 用零依赖 RESP 客户端（`SocketRedisConnection`，无 Lettuce/Jedis）执行 Lua `INCR + PEXPIRE`，多实例共享同一计数窗口，`Retry-After` 取自 Redis `PTTL`。`dolphin.rate-limit.fallback=local|deny` 决定 Redis 故障时的降级策略：默认 `local` 退化为单机计数（可用优先），`deny` 直接 429「限流服务暂不可用」（安全优先）。
 
-### 通知链路：进程内 MQ 语义（`channel=direct|mq`）
+> 诚实边界：`store=local`（默认）计数在进程内，单实例精确；多实例部署需显式切 `redis`。Redis 客户端只覆盖限流所需命令（AUTH/SELECT/EVAL），不是通用 Redis 客户端。工单原文未做数据库加密，属于后续密钥管理/字段级加密范畴。
 
-钉钉自定义机器人有 **20 条/分钟**的硬限流，而通知产生点分散在两个生产者（告警诊断 `AlertDiagnosisService`、SLA 加急 `SlaMonitor`）。系统把通知收敛到 `com.dolphin.notify.NotifySender` 接口后面，两种实现按配置切换：
+### 通知链路：直发 / 进程内 MQ / 真实 RocketMQ（`channel=direct|mq|rocketmq`）
+
+钉钉自定义机器人有 **20 条/分钟**的硬限流，而通知产生点分散在两个生产者（告警诊断 `AlertDiagnosisService`、SLA 加急 `SlaMonitor`）。系统把通知收敛到 `com.dolphin.notify.NotifySender` 接口后面，三种实现按配置切换：
 
 | `dolphin.notify.channel` | 实现 | 语义 |
 |---|---|---|
-| `direct`（默认） | `DirectNotifySender` | 调用方线程同步直发 `DingTalkNotifier.sendMarkdown`；失败/未配置只留日志。与改造前行为完全一致，离线和 240+ 既有用例不受影响 |
+| `direct`（默认） | `DirectNotifySender` | 调用方线程同步直发 `DingTalkNotifier.sendMarkdown`；失败/未配置只留日志。与改造前行为完全一致，离线和既有用例不受影响 |
 | `mq` | `MqNotifySender` | `send()` 只把消息放入有界队列（`ArrayBlockingQueue`，默认 200）即返回；`notify-consumer` 单线程按 `interval-ms`（默认 3000ms=20 条/分）逐条投递，失败按 `max-retries`（默认 2）线性退避重试，耗尽转死信计数；队列满立即拒绝（返回 `false` + dropped 计数 + WARN） |
+| `rocketmq` | `RocketMqNotifySender` + `RocketMqNotifyConsumer` | 生产者把 JSON（`{title,text}`）投递到 topic/tag；消费组消费后直发钉钉，失败返回 `RECONSUME_LATER` 由 broker 重投，超过重试次数进入死信队列。消息持久化、重启不丢、多实例按消费组分摊 |
 
 要点：
 
-- **不装任何真实中间件**：进程内队列 + 单消费线程模拟 MQ 语义（缓冲 / 限速 / 重试 / 死信），`pom.xml` 零新增依赖，无 broker 进程。
-- **换真实 MQ 只换实现**：生产替换为 RocketMQ 时只需换掉 `MqNotifySender` 的生产/消费两端，`NotifySender` 接口与两个调用方不动（延续 `TicketIdGenerator` 的接口留口范式）。
-- **诚实边界**：进程内队列**重启即清空、不持久化、单实例无跨进程分发**——这正是生产换 RocketMQ 的理由；钉钉未配置时下游只做单次尝试不重试（避免离线空转）。
+- **进程内 `mq` 零依赖**：内存队列 + 单消费线程模拟 MQ 语义（缓冲 / 限速 / 重试 / 死信），不引入 broker。
+- **`rocketmq` 是生产通道**：`rocketmq-client:5.3.1`；nameserver/topic/tag/producer-group/consumer-group/send-timeout 全部配置化（`dolphin.notify.rocketmq.*`）。显式配置 `channel=rocketmq` 时启动失败即快速失败，不静默降级为直发，避免「以为走了 MQ、实际直发」的灰区。
+- **诚实边界**：进程内队列**重启即清空、不持久化、单实例无跨进程分发**；`rocketmq` 通道已按官方客户端接入，但**未做真实 broker live 验证**（本机无 RocketMQ 实例，协议行为用 mock 生产者/消费者覆盖）。钉钉未配置时下游只做单次尝试不重试（避免离线空转）。
 - **两个队列两种判断**：工单处置队列不上 MQ（瓶颈在下游 LLM 配额，排队不缩短耗时，拒绝转人工更诚实）；通知链路上 MQ（钉钉 20 条/分是硬限流，缓冲 + 限速 + 重试兑现真实价值）。
 
 ```bash
