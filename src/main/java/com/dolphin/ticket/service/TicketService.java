@@ -133,6 +133,36 @@ public class TicketService {
         return entities.stream().map(TicketService::toDomain).toList();
     }
 
+    /**
+     * 运营 team 视角查询:本 team 的工单 + 未指派 team 的共享工单;
+     * 跨 team 已指派工单返回 empty(上层按 404 处理,不泄露存在性)。
+     *
+     * @param teamId 运营所属 team;null/空表示只看共享(未指派)工单
+     */
+    public Optional<Ticket> getForTeam(String id, String teamId) {
+        Optional<TicketEntity> found = (teamId == null || teamId.isBlank())
+                ? repository.findByIdAndTeamIdIsNull(id)
+                : repository.findByIdVisibleToTeam(id, teamId);
+        return found.map(TicketService::toDomain);
+    }
+
+    /** 运营 team 列表(新→旧):本 team + 未指派共享工单;status 为 null/空表示全部 */
+    public List<Ticket> listForTeam(String teamId, String status, int limit) {
+        Pageable pageable = PageRequest.of(0, Math.max(1, Math.min(limit, 100)));
+        boolean allStatus = status == null || status.isBlank();
+        List<TicketEntity> entities;
+        if (teamId == null || teamId.isBlank()) {
+            entities = allStatus
+                    ? repository.findByTeamIdIsNullOrderByCreatedAtDesc(pageable)
+                    : repository.findByTeamIdIsNullAndStatusOrderByCreatedAtDesc(status, pageable);
+        } else if (allStatus) {
+            entities = repository.findVisibleToTeam(teamId, pageable);
+        } else {
+            entities = repository.findVisibleToTeamAndStatus(teamId, status, pageable);
+        }
+        return entities.stream().map(TicketService::toDomain).toList();
+    }
+
     /** 更新工单优先级(分诊结论落库;工单不存在时静默忽略) */
     public void updatePriority(String id, String priority) {
         repository.findById(id).ifPresent(e -> {

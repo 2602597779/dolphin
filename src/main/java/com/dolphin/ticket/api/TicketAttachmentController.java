@@ -1,9 +1,8 @@
 package com.dolphin.ticket.api;
 
-import com.dolphin.identity.Principal;
 import com.dolphin.identity.Principals;
+import com.dolphin.ticket.auth.AuthorizationService;
 import com.dolphin.ticket.service.AttachmentService;
-import com.dolphin.ticket.service.TicketService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +19,7 @@ import java.util.Map;
 /**
  * 工单附件元数据接口:登记/查询文件名、大小、URL(不接对象存储)。
  *
- * <p>租户隔离:客户只能操作自己的工单(404 不泄露存在性);运营可操作任意工单。
+ * <p>数据范围:客户只能操作本租户工单;运营限本 team + 未指派共享工单;跨团队一律 404。
  */
 @RestController
 @RequestMapping("/api/tickets")
@@ -31,11 +30,12 @@ public class TicketAttachmentController {
     }
 
     private final AttachmentService attachmentService;
-    private final TicketService ticketService;
+    private final AuthorizationService authorizationService;
 
-    public TicketAttachmentController(AttachmentService attachmentService, TicketService ticketService) {
+    public TicketAttachmentController(AttachmentService attachmentService,
+                                      AuthorizationService authorizationService) {
         this.attachmentService = attachmentService;
-        this.ticketService = ticketService;
+        this.authorizationService = authorizationService;
     }
 
     @PostMapping("/{id}/attachments")
@@ -74,9 +74,7 @@ public class TicketAttachmentController {
     }
 
     private boolean visible(String ticketId, HttpServletRequest request) {
-        Principal principal = Principals.from(request);
-        String customerId = principal.isCustomer() ? principal.tenantId() : null;
-        return ticketService.getForCustomer(ticketId, customerId).isPresent();
+        return authorizationService.visibleTicket(Principals.from(request), ticketId).isPresent();
     }
 
     private static ResponseEntity<Map<String, Object>> notFound(String ticketId) {

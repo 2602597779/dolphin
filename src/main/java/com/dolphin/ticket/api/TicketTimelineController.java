@@ -1,12 +1,12 @@
 package com.dolphin.ticket.api;
 
-import com.dolphin.ticket.auth.ApiKeyAuthFilter;
+import com.dolphin.identity.Principals;
+import com.dolphin.ticket.auth.AuthorizationService;
 import com.dolphin.ticket.infra.audit.AuditLogEntity;
 import com.dolphin.ticket.infra.audit.AuditLogRepository;
 import com.dolphin.ticket.repo.TicketEntity;
 import com.dolphin.ticket.repo.TicketRepository;
 import com.dolphin.ticket.service.ApprovalService;
-import com.dolphin.ticket.service.TicketService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,16 +40,16 @@ public class TicketTimelineController {
 
     private static final String GRAPH_PREFIX = "graph:";
 
-    private final TicketService ticketService;
+    private final AuthorizationService authorizationService;
     private final TicketRepository ticketRepository;
     private final AuditLogRepository auditLogRepository;
     private final ApprovalService approvalService;
 
-    public TicketTimelineController(TicketService ticketService,
+    public TicketTimelineController(AuthorizationService authorizationService,
                                     TicketRepository ticketRepository,
                                     AuditLogRepository auditLogRepository,
                                     ApprovalService approvalService) {
-        this.ticketService = ticketService;
+        this.authorizationService = authorizationService;
         this.ticketRepository = ticketRepository;
         this.auditLogRepository = auditLogRepository;
         this.approvalService = approvalService;
@@ -58,7 +58,7 @@ public class TicketTimelineController {
     /** 工单时间线:工单快照 + 审批决策 + 审计事件 + 节点路径(租户隔离:非本客户的单 404) */
     @GetMapping("/{id}/timeline")
     public ResponseEntity<Map<String, Object>> timeline(@PathVariable String id, HttpServletRequest httpRequest) {
-        if (ticketService.getForCustomer(id, currentCustomer(httpRequest)).isEmpty()) {
+        if (authorizationService.visibleTicket(Principals.from(httpRequest), id).isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "工单不存在: " + id));
         }
@@ -145,10 +145,5 @@ public class TicketTimelineController {
         }
         String node = action.substring(GRAPH_PREFIX.length(), action.length() - enterSuffix.length());
         return node.isBlank() ? Optional.empty() : Optional.of(node);
-    }
-
-    /** 从鉴权上下文取当前客户;HTTP 链路由 ApiKeyAuthFilter 写入,直调(单测)为 null=内部渠道 */
-    private static String currentCustomer(HttpServletRequest request) {
-        return request == null ? null : (String) request.getAttribute(ApiKeyAuthFilter.CUSTOMER_ID_ATTR);
     }
 }

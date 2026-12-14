@@ -29,6 +29,32 @@ public interface TicketRepository extends JpaRepository<TicketEntity, String> {
     List<TicketEntity> findByCustomerIdAndStatusOrderByCreatedAtDesc(String customerId, String status,
                                                                      Pageable pageable);
 
+    /**
+     * 运营 team 数据范围:本 team 的工单 + 未指派 team 的共享工单。
+     * 跨 team 已指派工单在 SQL 层直接不可见,不做内存过滤。
+     */
+    @Query("select t from TicketEntity t where t.teamId = :teamId or t.teamId is null"
+            + " order by t.createdAt desc")
+    List<TicketEntity> findVisibleToTeam(@Param("teamId") String teamId, Pageable pageable);
+
+    @Query("select t from TicketEntity t where t.status = :status"
+            + " and (t.teamId = :teamId or t.teamId is null) order by t.createdAt desc")
+    List<TicketEntity> findVisibleToTeamAndStatus(@Param("teamId") String teamId,
+                                                  @Param("status") String status,
+                                                  Pageable pageable);
+
+    /** 无 team 的运营:只看未指派团队的共享工单 */
+    List<TicketEntity> findByTeamIdIsNullOrderByCreatedAtDesc(Pageable pageable);
+
+    List<TicketEntity> findByTeamIdIsNullAndStatusOrderByCreatedAtDesc(String status, Pageable pageable);
+
+    /** 单条可见性:本 team 或未指派;跨 team 返回 empty(404 语义) */
+    @Query("select t from TicketEntity t where t.id = :id"
+            + " and (t.teamId = :teamId or t.teamId is null)")
+    Optional<TicketEntity> findByIdVisibleToTeam(@Param("id") String id, @Param("teamId") String teamId);
+
+    Optional<TicketEntity> findByIdAndTeamIdIsNull(String id);
+
     /** 全量工单列表(运营视角),按创建时间新→旧 */
     List<TicketEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
 

@@ -434,7 +434,17 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 - [x] 测试：新增 `PermissionMatrixTest`(6) + `AuthorizationInterceptorTest`(5) + `RbacIntegrationTest`(13)；全量 **52 类 / 334 用例 / 0 失败**
 - [x] 架构门禁：D6 `check-arch.ps1` 修正 `@RestControllerAdvice` 误判后 `PASS: 10 rules, 0 violations`
 - [x] 文档/演示：README 新增运营 RBAC 章节与 operator key 示例；`demo/walkthrough.sh` 人工池改用 `X-Operator-Key`
-- [ ] commit（msg 建议：`RBAC:客户/运营双身份+角色权限矩阵+审计actor`）——**待用户确认后提交**
+- [x] commit `db5e9ad`
+
+### Phase 2：team 数据范围（2026-12-14 完成）
+
+- [x] `TicketRepository`：SQL 下推 `team_id = :teamId or team_id is null`；单条/列表/状态过滤/无 team 分支
+- [x] `AuthorizationService`：`visibleTicket/visibleTickets` 统一裁决（ADMIN/SYSTEM 全量、客户本租户、运营本 team + 共享单）
+- [x] 接口接入：`TicketController` 全部读/写/审批/指派/标签/CSAT、`TicketTimelineController`、`TicketAttachmentController`、`HumanTicketController.list/claim/resolve`
+- [x] 人工池按关联工单 team 过滤；跨 team 认领/完结 404；未指派任务作为共享队列
+- [x] 测试：`TeamDataScopeIntegrationTest`(7)——跨 team 详情 404、本 team/共享可见、列表过滤、客户隔离、人工池/认领、ADMIN 全量
+- [x] 全量 **540 用例 0 失败**，D6 PASS（270 files）
+- [x] 诚实边界：指标仍为全租户聚合（仅 `METRICS_READ` 控制）；JWT/SSO/SCIM 未做
 
 ---
 
@@ -487,7 +497,8 @@ IM 卡片按钮 → IM 平台回调 → ApprovalCallbackController（平台适�
 **最后更新（索引 outbox）**：2026-12-11（第三十一次会话：完成 **阶段 3.18 索引 outbox（生产化第二项）**——V13 `kb_index_outbox`；`KnowledgeIndexOutboxService` 事务内落 PUBLISH/REMOVE、`afterCommit` 立即消费（REQUIRES_NEW 行级事务）、定时任务 `KnowledgeIndexOutboxJob` 回收滞留并重试、达上限 FAILED；条件更新抢占、过期发布/删除当前版本保护；新增 `KnowledgeIndexOutboxServiceTest` 7 用例，全量 **498 用例 0 失败**，D6 PASS（258 files）；本批改动尚未提交）
 **最后更新（Redis 限流 + RocketMQ 通知）**：2026-12-11（第三十二次会话：完成 **阶段 3.19 Redis 分布式限流** 与 **阶段 3.20 RocketMQ 通知通道**——Redis 侧零依赖 RESP 客户端 + Lua 固定窗口，`store=local|redis` 切换、`fallback=local|deny` 故障降级；RocketMQ 侧生产者投递 JSON、消费组消费后直发钉钉、失败 `RECONSUME_LATER` 重投、启动失败快速失败；新增 16 用例（限流 9 + RocketMQ 7），全量 **514 用例 0 失败**，D6 PASS（266 files）；两通道均**未做真实 Redis/RocketMQ live 验证**（本机无实例）；本批改动尚未提交）
 **最后更新（云 API 接入加固）**：2026-12-12（第三十三次会话：完成 **阶段 3.21 云 API 真实接入加固（方案 A）**——`CloudSigner` 端口 + 华为云 SDK-HMAC-SHA256 逐请求签名（凭证缺失启动失败）、出站熔断（5xx/网络失败阈值、4xx 不计、半开单探测）、`dolphin.cloud.requests/duration` 指标；新增 13 用例，全量 **533 用例 0 失败**，D6 PASS（270 files）；真实云账号联调仍需网关地址 + AK/SK）
-**下一步**：知识库主链路（摄取/生命周期/检索/质量/治理/缺口）已完整。剩余建议：① RBAC Phase 2（team 数据范围/登录 JWT/SSO）；② 密钥/字段级加密与审计导出；③ 真实模型 live 验证轮（待 `DOLPHIN_API_KEY`，用户已明确暂缓）；④ 真实外部集成方案 B/C：审批 `ApprovalGateway` + outbox、人工任务 `HumanTaskSyncGateway`；⑤ 生产化 live 验证：pgvector、真实 Redis/RocketMQ/Qdrant 集群与多实例联调。阶段 9 仍仅剩 **T9.1 真实模型验证轮**；面试前动作：通读 `docs/interview-script.md` + 模拟追问
+**最后更新（RBAC Phase 2 team 数据范围）**：2026-12-14（第三十四次会话：完成 **RBAC Phase 2 第一切片**——运营数据范围按 `team_id` 在 SQL 层下推：本 team + 未指派共享工单；跨 team 404；客户租户隔离不变；工单详情/列表/状态/SSE/消息/追问/审批/指派/标签/CSAT/时间线/附件/人工池/认领/完结全部统一走 `AuthorizationService`；新增 `TeamDataScopeIntegrationTest` 7 用例，全量 **540 用例 0 失败**，D6 PASS（270 files）；指标仍为全租户聚合，JWT/SSO/SCIM 未做）
+**下一步**：RBAC 剩余：① 登录/JWT（替换静态 `X-Operator-Key`，BCrypt、过期/刷新、保留 demo key 兼容）；② SSO/SCIM（待 IdP）。其他：③ 密钥/字段级加密与审计导出；④ 真实模型 live 验证轮（待 `DOLPHIN_API_KEY`，用户已明确暂缓）；⑤ 真实外部集成：审批系统/人工工单系统对接（现有 IM 审批回调已闭环）；⑥ 生产化 live 验证：pgvector、真实 Redis/RocketMQ/Qdrant 集群与多实例联调。阶段 9 仍仅剩 **T9.1 真实模型验证轮**；面试前动作：通读 `docs/interview-script.md` + 模拟追问
 **git 状态**：`885279c` 已推 origin/main（Actions run 42183646528 全绿）；`d6dbe0c`（practice:LeetCode53）与本次三笔提交（practice LC189/238、chore .gitignore、docs PLAN 去重）已推送，origin/master 与 origin/main 对齐同一 HEAD；`LeetcodeTest.java` 口径=刷题题解随做随 commit 入库（`d6dbe0c` 先例，旧「不入库」口径作废）；`.relay/`、`.skills/` 已入 .gitignore；**工作区不干净**：`M src/main/java/com/dolphin/test/LeetcodeTest.java`（刷题练习改动，按 H0 保留，禁止为求 clean 删除或还原）；`docs/` 新增两文件（interview-script.md、real-model-run.md）随本批 commit 入库；远程 master/main 并存，后续推送统一 `git push origin master` + `git push origin master:main`；**2026-11-27 更新**：阶段 5 经 `a56d92a` 提交推送；D5 持久化经 `1688c24`（17 文件 +975/−18）及随后的文档同步提交推送，`origin/master` 与 `origin/main` 同指最新 HEAD，工作区干净
 
 ### 已提交的进度凭证（git log 摘要）

@@ -63,6 +63,19 @@ curl.exe -s "http://localhost:8080/api/tickets?limit=20" -H "X-API-Key: ak-demo-
 
 权限矩阵集中在 `com.dolphin.identity.PermissionMatrix`；Web 层用 `@RequirePermission` + `AuthorizationInterceptor` 裁决（未认证 401、角色不足 403）。审批人/认领人/完结人一律取自安全上下文，**请求体里的 `approver` / `owner` 不再采信**；审计落 `actor` / `actor_type`。
 
+**Phase 2：team 数据范围**（`AuthorizationService` + SQL 下推）：
+
+| 主体 | 可见范围 |
+|---|---|
+| `ADMIN` / `SYSTEM` | 全部租户、全部 team |
+| `CUSTOMER` | 仅本租户工单（跨租户 404） |
+| `AGENT` / `APPROVER` / `VIEWER` | **本 team 的工单 + 未指派 team 的共享工单**；跨 team 已指派工单一律 404，不泄露存在性 |
+| 无 team 的运营 | 只看未指派共享工单 |
+
+- 查询在 SQL 层用 `team_id = :teamId or team_id is null` 下推，不做内存过滤；
+- 人工池列表、认领、完结、时间线、附件沿用同一口径；跨 team 认领返回 404；
+- 未指派工单作为共享队列对所有运营可见，避免“新单无人能认领”；指标仍为全租户聚合，仅受 `METRICS_READ` 控制。
+
 ```bash
 # 运营侧接口无凭证 → 401;客户 key 调运营接口 → 403
 curl.exe -s http://localhost:8080/api/metrics/summary

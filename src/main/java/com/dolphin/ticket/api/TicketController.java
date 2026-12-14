@@ -5,6 +5,7 @@ import com.dolphin.identity.Principal;
 import com.dolphin.identity.Principals;
 import com.dolphin.identity.RequirePermission;
 import com.dolphin.ticket.auth.ApiKeyAuthFilter;
+import com.dolphin.ticket.auth.AuthorizationService;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.memory.TicketCheckpointStore;
 import com.dolphin.ticket.orchestration.state.TicketState;
@@ -90,6 +91,7 @@ public class TicketController {
     }
 
     private final TicketService ticketService;
+    private final AuthorizationService authorizationService;
     private final ApprovalService approvalService;
     private final ConversationService conversationService;
     private final TicketCheckpointStore checkpointStore;
@@ -101,6 +103,7 @@ public class TicketController {
     private final TicketAsyncProperties asyncProperties;
 
     public TicketController(TicketService ticketService,
+                            AuthorizationService authorizationService,
                             ApprovalService approvalService,
                             ConversationService conversationService,
                             TicketCheckpointStore checkpointStore,
@@ -111,6 +114,7 @@ public class TicketController {
                             TicketEventPublisher eventPublisher,
                             TicketAsyncProperties asyncProperties) {
         this.ticketService = ticketService;
+        this.authorizationService = authorizationService;
         this.approvalService = approvalService;
         this.conversationService = conversationService;
         this.checkpointStore = checkpointStore;
@@ -149,7 +153,7 @@ public class TicketController {
     /** 查询工单(租户隔离:非本客户的单返回 404,不泄露存在性) */
     @GetMapping("/{id}")
     public ResponseEntity<?> get(@PathVariable String id, HttpServletRequest httpRequest) {
-        return ticketService.getForCustomer(id, currentCustomer(httpRequest))
+        return authorizationService.visibleTicket(Principals.from(httpRequest), id)
                 .<ResponseEntity<?>>map(t -> ResponseEntity.ok(ticketView(t)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(Map.of("error", "工单不存在: " + id)));
@@ -160,8 +164,8 @@ public class TicketController {
     public ResponseEntity<?> list(@RequestParam(required = false) String status,
                                   @RequestParam(defaultValue = "20") int limit,
                                   HttpServletRequest httpRequest) {
-        List<Map<String, Object>> tickets = ticketService
-                .listForCustomer(currentCustomer(httpRequest), status, limit)
+        List<Map<String, Object>> tickets = authorizationService
+                .visibleTickets(Principals.from(httpRequest), status, limit)
                 .stream()
                 .map(this::ticketView)
                 .toList();
@@ -174,7 +178,7 @@ public class TicketController {
      */
     @GetMapping("/{id}/status")
     public ResponseEntity<?> status(@PathVariable String id, HttpServletRequest httpRequest) {
-        return ticketService.getForCustomer(id, currentCustomer(httpRequest))
+        return authorizationService.visibleTicket(Principals.from(httpRequest), id)
                 .<ResponseEntity<?>>map(t -> ResponseEntity.ok(statusService.view(id)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(Map.of("error", "工单不存在: " + id)));
@@ -187,7 +191,7 @@ public class TicketController {
      */
     @GetMapping("/{id}/events")
     public ResponseEntity<SseEmitter> events(@PathVariable String id, HttpServletRequest httpRequest) {
-        if (ticketService.getForCustomer(id, currentCustomer(httpRequest)).isEmpty()) {
+        if (authorizationService.visibleTicket(Principals.from(httpRequest), id).isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
         SseEmitter emitter = new SseEmitter(asyncProperties.getSseTimeout().toMillis());
@@ -220,7 +224,8 @@ public class TicketController {
                                                       @RequestBody ApproveRequest request,
                                                       HttpServletRequest httpRequest) {
         Principal principal = Principals.from(httpRequest);
-        Optional<TicketService.Ticket> ticket = ticketService.getForCustomer(id, currentCustomer(httpRequest));
+        Optional<TicketService.Ticket> ticket =
+                authorizationService.visibleTicket(principal, id);
         if (ticket.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "工单不存在: " + id));
@@ -278,8 +283,8 @@ public class TicketController {
         if (request == null || request.message() == null || request.message().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "message 不能为空"));
         }
-        String customerId = currentCustomer(httpRequest);
-        Optional<TicketService.Ticket> ticket = ticketService.getForCustomer(id, customerId);
+        Optional<TicketService.Ticket> ticket =
+                authorizationService.visibleTicket(Principals.from(httpRequest), id);
         if (ticket.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "工单不存在: " + id));
@@ -353,7 +358,7 @@ public class TicketController {
     /** 对话线程查询(租户隔离):按时间序返回本工单全部沟通记录 */
     @GetMapping("/{id}/messages")
     public ResponseEntity<?> messages(@PathVariable String id, HttpServletRequest httpRequest) {
-        return ticketService.getForCustomer(id, currentCustomer(httpRequest))
+        return authorizationService.visibleTicket(Principals.from(httpRequest), id)
                 .<ResponseEntity<?>>map(t -> {
                     List<Map<String, Object>> msgs = conversationService.messages(id).stream()
                             .map(m -> Map.<String, Object>of(
@@ -377,7 +382,7 @@ public class TicketController {
     public ResponseEntity<Map<String, Object>> assign(@PathVariable String id,
                                                       @RequestBody AssignRequest request,
                                                       HttpServletRequest httpRequest) {
-        if (ticketService.getForCustomer(id, currentCustomer(httpRequest)).isEmpty()) {
+        if (authorizationService.visibleTicket(Principals.from(httpRequest), id).isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "工单不存在: " + id));
         }
@@ -398,7 +403,7 @@ public class TicketController {
     public ResponseEntity<Map<String, Object>> tags(@PathVariable String id,
                                                     @RequestBody TagsRequest request,
                                                     HttpServletRequest httpRequest) {
-        if (ticketService.getForCustomer(id, currentCustomer(httpRequest)).isEmpty()) {
+        if (authorizationService.visibleTicket(Principals.from(httpRequest), id).isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "工单不存在: " + id));
         }
@@ -414,7 +419,8 @@ public class TicketController {
     public ResponseEntity<Map<String, Object>> csat(@PathVariable String id,
                                                     @RequestBody CsatRequest request,
                                                     HttpServletRequest httpRequest) {
-        Optional<TicketService.Ticket> ticket = ticketService.getForCustomer(id, currentCustomer(httpRequest));
+        Optional<TicketService.Ticket> ticket =
+                authorizationService.visibleTicket(Principals.from(httpRequest), id);
         if (ticket.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "工单不存在: " + id));

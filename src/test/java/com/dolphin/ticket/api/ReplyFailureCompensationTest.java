@@ -2,6 +2,7 @@ package com.dolphin.ticket.api;
 
 import com.dolphin.cluster.LocalTicketTaskQueue;
 import com.dolphin.ticket.auth.ApiKeyAuthFilter;
+import com.dolphin.ticket.auth.AuthorizationService;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.memory.TicketCheckpointStore;
 import com.dolphin.ticket.orchestration.TicketGraphCompiler;
@@ -68,7 +69,8 @@ class ReplyFailureCompensationTest {
                 humanTicketPool, auditLogger, statusService, new TicketEventPublisher(),
                 mock(com.dolphin.ticket.service.QualityReviewService.class),
                 new LocalTicketTaskQueue(executor));
-        return new TicketController(ticketService, approvalService, conversationService,
+        return new TicketController(ticketService, new AuthorizationService(ticketService),
+                approvalService, conversationService,
                 checkpointStore, roundService, auditLogger, runner, statusService,
                 new TicketEventPublisher(), new TicketAsyncProperties());
     }

@@ -50,11 +50,13 @@ public class HumanTicketController {
         this.authorizationService = authorizationService;
     }
 
-    /** 查询人工任务(status 可选:WAITING/CLAIMED/RESOLVED,缺省全量) */
+    /** 查询人工任务(status 可选:WAITING/CLAIMED/RESOLVED,缺省全量;按 team 数据范围过滤) */
     @RequirePermission(Permission.HUMAN_LIST)
     @GetMapping
-    public Map<String, Object> list(@RequestParam(required = false) String status) {
-        List<HumanTicketPool.HumanTask> tasks = pool.list(status);
+    public Map<String, Object> list(@RequestParam(required = false) String status,
+                                    HttpServletRequest httpRequest) {
+        List<HumanTicketPool.HumanTask> tasks =
+                pool.list(status, Principals.from(httpRequest));
         return Map.of("total", tasks.size(), "tasks", tasks);
     }
 
@@ -64,12 +66,13 @@ public class HumanTicketController {
     public ResponseEntity<Map<String, Object>> claim(@PathVariable String ticketId,
                                                      @RequestBody(required = false) ClaimRequest request,
                                                      HttpServletRequest httpRequest) {
+        Principal principal = Principals.from(httpRequest);
+        authorizationService.requireTicketVisible(principal, ticketId);
         Optional<HumanTicketPool.HumanTask> task = pool.get(ticketId);
         if (task.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "人工任务不存在: " + ticketId));
         }
-        Principal principal = Principals.from(httpRequest);
         return pool.claim(ticketId, principal)
                 .<ResponseEntity<Map<String, Object>>>map(t -> ResponseEntity.ok(Map.of(
                         "ticketId", t.ticketId(), "status", t.status(), "owner", t.owner())))
@@ -83,12 +86,13 @@ public class HumanTicketController {
     public ResponseEntity<Map<String, Object>> resolve(@PathVariable String ticketId,
                                                        @RequestBody(required = false) ResolveRequest request,
                                                        HttpServletRequest httpRequest) {
+        Principal principal = Principals.from(httpRequest);
+        authorizationService.requireTicketVisible(principal, ticketId);
         Optional<HumanTicketPool.HumanTask> task = pool.get(ticketId);
         if (task.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "人工任务不存在: " + ticketId));
         }
-        Principal principal = Principals.from(httpRequest);
         authorizationService.requireTaskOwnerOrAdmin(principal, task.get());
         String note = request == null ? null : request.note();
         return pool.resolve(ticketId, principal, note)

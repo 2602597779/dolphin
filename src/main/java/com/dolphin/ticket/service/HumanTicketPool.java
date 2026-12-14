@@ -1,6 +1,7 @@
 package com.dolphin.ticket.service;
 
 import com.dolphin.identity.Principal;
+import com.dolphin.identity.Role;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.repo.HumanTaskEntity;
 import com.dolphin.ticket.repo.HumanTaskRepository;
@@ -51,12 +52,32 @@ public class HumanTicketPool {
         return get(ticketId).orElseThrow();
     }
 
-    /** 按 status 过滤,按更新时间倒序 */
+    /** 按 status 过滤,按更新时间倒序(全量视角,内部/测试用) */
     public List<HumanTask> list(String status) {
         List<HumanTaskEntity> entities = (status == null || status.isBlank())
                 ? repository.findAllByOrderByUpdatedAtDesc()
                 : repository.findByStatusIgnoreCaseOrderByUpdatedAtDesc(status);
         return entities.stream().map(HumanTicketPool::toDto).toList();
+    }
+
+    /**
+     * 运营 team 视角:本 team 的人工任务 + 工单未指派 team 的共享任务;
+     * 跨 team 已指派任务不可见。ADMIN/SYSTEM 全量。
+     *
+     * <p>任务本身不冗余 team_id,按关联工单的 team_id 判定(与工单数据范围同一口径)。
+     */
+    public List<HumanTask> list(String status, Principal principal) {
+        List<HumanTask> tasks = list(status);
+        if (principal == null || principal.isSystem() || principal.role() == Role.ADMIN) {
+            return tasks;
+        }
+        String teamId = principal.teamId();
+        return tasks.stream()
+                .filter(task -> ticketService.get(task.ticketId())
+                        .map(ticket -> ticket.teamId() == null || ticket.teamId().isBlank()
+                                || ticket.teamId().equals(teamId))
+                        .orElse(false))
+                .toList();
     }
 
     public Optional<HumanTask> get(String ticketId) {
