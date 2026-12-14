@@ -1269,6 +1269,29 @@ mvn -o test -Dtest=PromptContractTest,TriageEvalTest,ReplyEvalTest
 
 > 边界：offline profile 用脚本化模型桩，评测的是「Prompt + 解析 + 兜底」流水线确定性，不等价于真实模型效果；真实模型 live 评测需单独配置 Key、样本与成本预算。
 
+## Token / 成本采集
+
+在 **ChatModel 层**加装饰器统一读取 `ChatResponse` 的 usage，Agent 代码零改动、新增 Agent 也不会漏采。
+
+- `dolphin_llm_tokens_total{direction=prompt|completion,model,action}`
+- `dolphin_llm_calls_total{model,action}`
+- `dolphin_llm_cost_total{model,action}`（按价格表估算）
+
+动作 tag 由 `LlmGuard` 的线程上下文注入（`triage-classify` / `diagnosis` / `reply-draft` 等），重试的每次尝试都会计费。价格表：
+
+```yaml
+dolphin:
+  llm:
+    pricing:
+      - model: qwen3.7-plus
+        input-per-1k: 0.002
+        output-per-1k: 0.006
+```
+
+offline 桩会返回模拟 usage，离线演示也能看到 token 指标。
+
+> 边界：成本是估算，不含缓存折扣/阶梯价/币种换算；未配置价格的模型成本记 0，token 仍采集；当前指标按 model/action 聚合，**尚未按租户/工单归因**，也没有预算闸。
+
 ## 可展示性（本地作品集）
 
 ### 一条命令跑完整演示

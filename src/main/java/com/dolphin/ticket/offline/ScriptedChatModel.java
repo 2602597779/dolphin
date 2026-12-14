@@ -3,6 +3,8 @@ package com.dolphin.ticket.offline;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -28,7 +30,14 @@ public class ScriptedChatModel implements ChatModel {
         String system = extract(prompt, MessageType.SYSTEM);
         String user = extract(prompt, MessageType.USER);
         String text = script(system, user);
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+        // 提供模拟 usage,让离线演示也能看到 token 指标(约 4 字符/token 的粗估)
+        int promptTokens = Math.max(1, (system.length() + user.length()) / 4);
+        int completionTokens = Math.max(1, text.length() / 4);
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .model("offline-scripted-stub")
+                .usage(new DefaultUsage(promptTokens, completionTokens))
+                .build();
+        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))), metadata);
     }
 
     @Override

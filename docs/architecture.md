@@ -214,7 +214,25 @@ flowchart LR
 - 门禁：分诊准确率 ≥0.90、回复措辞契约 100%、Prompt 关键约束不可缺失。
 - 边界：offline 评测验证流水线与契约，不代表真实模型效果；无 A/B 灰度、在线编辑、Prompt 级成本归因。
 
-## 11. 配置切换（默认单机，接口留口）
+## 11. Token / 成本采集
+
+```mermaid
+flowchart LR
+    AGENT[Agent] --> GUARD[LlmGuard.call<br/>设置 action 上下文]
+    GUARD --> CC[ChatClient]
+    CC --> DEC[UsageRecordingChatModel<br/>装饰所有 ChatModel Bean]
+    DEC --> MODEL[真实模型 / 离线桩]
+    MODEL --> DEC
+    DEC -->|usage| REC[LlmUsageRecorder]
+    REC --> M[Micrometer:<br/>tokens / calls / cost]
+```
+
+- `LlmUsageBeanPostProcessor` 包装容器内所有 `ChatModel`，offline 与真实模型走同一条采集路径。
+- `LlmGuard` 通过 `LlmUsageContext` 注入本次调用的 action，作为指标 tag；调用结束恢复上下文。
+- 价格表 `dolphin.llm.pricing` 按每 1K token 输入/输出单价估算成本；未配置则成本为 0。
+- 边界：重试每次尝试都计费；流式 usage 语义需按 provider 校准；暂无租户/工单归因与预算闸。
+
+## 12. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

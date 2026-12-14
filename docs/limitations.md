@@ -57,7 +57,8 @@
 未覆盖：
 - 真实模型 live 评测（需 Key、样本与成本预算，当前暂缓）；
 - Prompt A/B 灰度、在线编辑/审批、按 Prompt 版本的质量与成本对比；
-- Groundedness 自动判定、Token/成本按租户归因；
+- Groundedness 自动判定；
+- Token/成本已按 model/action 采集，但尚未按租户/工单归因，也没有租户日预算闸；
 - ReAct/工具调用有上限与权限校验，但无对抗性提示注入的完整防护。
 
 ## 6. 明确的非目标

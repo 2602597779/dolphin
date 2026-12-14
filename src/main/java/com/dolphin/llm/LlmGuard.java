@@ -70,27 +70,33 @@ public class LlmGuard {
      * @throws RuntimeException      重试耗尽后原样抛出最后一次失败
      */
     public <T> T call(Supplier<T> llmCall, String action) {
-        RuntimeException lastFailure = null;
-        for (int attempt = 0; attempt <= maxRetries; attempt++) {
-            if (attempt > 0) {
-                sleepBeforeRetry(action, attempt);
+        // 供底层 ChatModel 装饰器读取:这次模型调用属于哪个动作(指标 tag)
+        String previousAction = LlmUsageContext.set(action);
+        try {
+            RuntimeException lastFailure = null;
+            for (int attempt = 0; attempt <= maxRetries; attempt++) {
+                if (attempt > 0) {
+                    sleepBeforeRetry(action, attempt);
+                }
+                acquirePermit(action);
+                Sample sample = Timer.start(meterRegistry);
+                try {
+                    T result = llmCall.get();
+                    sample.stop(timer(action));
+                    return result;
+                } catch (RuntimeException e) {
+                    sample.stop(timer(action));
+                    lastFailure = e;
+                    log.warn("LLM 调用失败(动作={}, 第 {}/{} 次尝试): {}",
+                            action, attempt + 1, maxRetries + 1, e.getMessage());
+                } finally {
+                    permits.release();
+                }
             }
-            acquirePermit(action);
-            Sample sample = Timer.start(meterRegistry);
-            try {
-                T result = llmCall.get();
-                sample.stop(timer(action));
-                return result;
-            } catch (RuntimeException e) {
-                sample.stop(timer(action));
-                lastFailure = e;
-                log.warn("LLM 调用失败(动作={}, 第 {}/{} 次尝试): {}",
-                        action, attempt + 1, maxRetries + 1, e.getMessage());
-            } finally {
-                permits.release();
-            }
+            throw lastFailure;
+        } finally {
+            LlmUsageContext.restore(previousAction);
         }
-        throw lastFailure;
     }
 
     /** 按 action 分桶的调用耗时(每次尝试都记录,含失败) */
