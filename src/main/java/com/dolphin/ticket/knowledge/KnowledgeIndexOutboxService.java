@@ -20,7 +20,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * 索引 outbox:发布/归档事务只落待办,向量写入在提交后执行,失败可重试。
@@ -153,11 +156,62 @@ public class KnowledgeIndexOutboxService {
         return dispatch(pending.subList(0, limit).stream().map(KbIndexOutboxEntity::getId).toList());
     }
 
+    /**
+     * 运维视图:按状态回查待办(最多 100 条)。
+     *
+     * <p>返回本层 DTO 而非实体,避免接入层直接依赖 repository/entity;
+     * 同时把「哪些字段可对外」收敛在服务层。
+     */
+    public List<OutboxRow> listByStatus(String status) {
+        return outboxRepository.findTop100ByStatusOrderByIdAsc(status).stream()
+                .map(OutboxRow::from)
+                .toList();
+    }
+
+    /** 各状态计数(运维入口展示积压/失败分布) */
+    public Map<String, Long> statusCounts() {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put(KbIndexOutboxEntity.STATUS_PENDING,
+                outboxRepository.countByStatus(KbIndexOutboxEntity.STATUS_PENDING));
+        counts.put(KbIndexOutboxEntity.STATUS_PROCESSING,
+                outboxRepository.countByStatus(KbIndexOutboxEntity.STATUS_PROCESSING));
+        counts.put(KbIndexOutboxEntity.STATUS_DONE,
+                outboxRepository.countByStatus(KbIndexOutboxEntity.STATUS_DONE));
+        counts.put(KbIndexOutboxEntity.STATUS_FAILED,
+                outboxRepository.countByStatus(KbIndexOutboxEntity.STATUS_FAILED));
+        return counts;
+    }
+
+    /** 按 ID 查运维视图(重放后回报最新状态) */
+    public Optional<OutboxRow> findRow(Long id) {
+        return outboxRepository.findById(id).map(OutboxRow::from);
+    }
+
+    /**
+     * 手工重放一条 FAILED:重置为 PENDING 并立即消费一次。
+     *
+     * @return false 表示该行不存在或不是 FAILED(不可重放)
+     */
+    public boolean requeueFailed(Long id) {
+        // 条件更新须在事务内执行;先提交重置,再交由 dispatch 的独立事务消费,
+        // 否则 REQUIRES_NEW 的新事务看不到未提交的 PENDING。
+        Integer changed = transactionTemplate.execute(
+                status -> outboxRepository.requeueFailed(id, clock.instant()));
+        if (changed == null || changed == 0) {
+            return false;
+        }
+        dispatch(List.of(id));
+        return true;
+    }
+
     /** 回收滞留 PROCESSING 的行(进程崩溃/线程丢失) */
     public int recoverStale() {
         Duration staleAfter = properties.getOutbox().getStaleAfter();
         Instant now = clock.instant();
-        return outboxRepository.resetStale(now.minus(staleAfter), now);
+        // @Modifying 查询必须处于事务中;定时任务调用时没有外层事务
+        Integer recovered = transactionTemplate.execute(
+                status -> outboxRepository.resetStale(now.minus(staleAfter), now));
+        return recovered == null ? 0 : recovered;
     }
 
     private void process(KbIndexOutboxEntity entity) {
@@ -208,6 +262,18 @@ public class KnowledgeIndexOutboxService {
             log.warn("[kb-outbox] 索引待办失败,稍后重试 id={} op={} articleId={} version={} attempts={}: {}",
                     entity.getId(), entity.getOperation(), entity.getArticleId(),
                     entity.getVersionNo(), attempts, message);
+        }
+    }
+
+    /** 运维可读的 outbox 行(不暴露 JPA 实体) */
+    public record OutboxRow(Long id, String operation, String articleId, int version,
+                            String status, int attempts, String lastError,
+                            Instant createdAt, Instant updatedAt) {
+
+        static OutboxRow from(KbIndexOutboxEntity entity) {
+            return new OutboxRow(entity.getId(), entity.getOperation(), entity.getArticleId(),
+                    entity.getVersionNo(), entity.getStatus(), entity.getAttempts(),
+                    entity.getLastError(), entity.getCreatedAt(), entity.getUpdatedAt());
         }
     }
 

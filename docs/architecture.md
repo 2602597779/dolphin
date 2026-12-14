@@ -1,0 +1,171 @@
+# Dolphin 架构说明
+
+> 定位：**企业级架构风格的 AI 工单处理内核参考实现**，不是生产系统。
+> 本文只描述代码中真实存在的结构与边界；未接通的上下游统一见 [limitations.md](limitations.md)。
+
+## 1. 系统上下文（C4 Context）
+
+```mermaid
+flowchart LR
+    Customer[客户<br/>X-API-Key / Bearer] -->|提交/追问/评价| API[Dolphin 应用]
+    Operator[运营<br/>X-Operator-Key / Bearer] -->|人工池/审批/知识库/指标| API
+    Alert[Prometheus Alertmanager] -->|Webhook| API
+    IM[钉钉 IM] -->|审批回调（验签+幂等）| API
+    API -->|OpenAI 兼容协议| LLM[百炼 / 兼容端点]
+    API -->|可选 HTTP| Cloud[云资源网关]
+    API -->|可选 RocketMQ| MQ[(消息中间件)]
+    API -->|可选 Redis / Qdrant| Ext[(Redis / Qdrant)]
+    API --> DB[(H2 / MySQL)]
+    API -->|Webhook| DingTalk[钉钉机器人]
+    API -.->|/actuator/prometheus| Prom[Prometheus + Grafana]
+```
+
+默认 `offline`/单机形态零外部依赖：LLM 用桩、向量库用内存快照、通知直发、云数据源用模拟器。
+
+## 2. 分层与包结构
+
+```mermaid
+flowchart TB
+    subgraph Interfaces[接入层]
+        TC[ticket.api<br/>工单/时间线/附件]
+        IC[identity<br/>登录/JWT/refresh]
+        KC[ticket.knowledge<br/>知识库/检索/outbox 运维]
+        AC[alert / im / metrics / sla]
+    end
+
+    subgraph App[应用服务层]
+        TS[TicketService / TicketRoundService]
+        AS[ApprovalService]
+        HP[HumanTicketPool]
+        KBI[Knowledge*Service]
+        NS[NotifySender]
+    end
+
+    subgraph Domain[编排与领域]
+        G[TicketGraphConfig<br/>Spring AI Alibaba Graph]
+        AG[agent / capability]
+        AUTH[AuthorizationService / PermissionMatrix]
+        SLA[sla / SlaMonitor]
+    end
+
+    subgraph Infra[基础设施]
+        REPO[JPA repositories]
+        JWT[JwtService / RefreshTokenService]
+        CL[cloud / notify / ratelimit / rag]
+        OBS[metrics / audit]
+    end
+
+    Interfaces --> App --> Domain --> Infra
+```
+
+## 3. 核心链路：受理即 202
+
+```mermaid
+sequenceDiagram
+    participant C as 客户
+    participant API as TicketController
+    participant TS as TicketService
+    participant ID as SubmitIdempotencyService
+    participant Q as TicketGraphRunner/线程池
+    participant G as Graph
+    participant DB as DB
+
+    C->>API: POST /api/tickets/submit (requestId?)
+    API->>ID: findTicket(scope, requestId)
+    alt 命中幂等
+        ID-->>API: 首次 ticketId
+        API-->>C: 202 duplicated=true
+    else 首次
+        API->>TS: create + 首条消息 + PROCESSING
+        TS->>DB: 落库
+        API->>Q: enqueueSubmitRound
+        Q-->>API: accepted
+        API->>ID: recordOrGet(scope, requestId, ticketId)
+        API-->>C: 202 + poll/events
+        Q->>G: 异步执行图
+        G->>DB: 节点状态/审批/审计/质检
+    end
+```
+
+关键点：
+- HTTP 线程只做校验、受理闸门（条件 UPDATE）与落库，图执行在独立有界线程池；队列满 **拒绝并转人工**（503），不静默积压。
+- `GET /{id}/status` 轮询、`GET /{id}/events` SSE、`GET /{id}/timeline` 回放节点轨迹。
+- 提交幂等：`request_idempotency(scope, idem_key)` 唯一约束，scope 绑定租户/内部渠道，避免跨租户命中。
+
+## 4. 工单状态图
+
+```mermaid
+flowchart LR
+    TRIAGE[triage] -->|知识类| KB[kbAnswer]
+    TRIAGE -->|故障类| DIAG[diagnosis]
+    TRIAGE -->|高风险| ESC[escalate]
+    DIAG --> REPLY[reply]
+    KB --> REPLY
+    REPLY -->|需审批| APPR[approval]
+    REPLY -->|可直接执行| EXEC[execute]
+    REPLY -->|需人工| ESC
+    APPR --> EXEC
+    EXEC -->|已解决| FU[followup]
+    EXEC -->|失败/不可执行| ESC
+    FU --> END
+    ESC --> END
+```
+
+节点统一经过审计与审批令牌校验；`followup` 产出客户可见结论并触发质检/知识沉淀。
+
+## 5. 认证与授权
+
+```mermaid
+flowchart LR
+    REQ[HTTP] --> FILTER[ApiKeyAuthFilter]
+    FILTER -->|Bearer 优先| JWT[JwtService.verify<br/>HS256 + iss/exp]
+    FILTER -->|兼容| KEY[X-Operator-Key / X-API-Key]
+    JWT --> PRIN[Principal]
+    KEY --> PRIN
+    PRIN --> INT[AuthorizationInterceptor<br/>@RequirePermission]
+    PRIN --> VIS[AuthorizationService<br/>租户/team 数据范围]
+```
+
+- 角色：CUSTOMER / VIEWER / AGENT / APPROVER / ADMIN，权限矩阵集中定义。
+- 运营数据范围：本 team + 未指派共享；ADMIN 全量；客户仅本租户，跨范围返回 404 不泄露存在性。
+- Access token 30m；refresh token 不透明随机串，服务端只存 SHA-256，轮换 + 空闲超时 + 记住我 + 全端撤销。
+
+## 6. 数据与派生索引
+
+```mermaid
+flowchart LR
+    TX[文章发布/归档事务] -->|同事务| OUT[(kb_index_outbox PENDING)]
+    OUT -->|afterCommit 立即消费| IDX[索引器]
+    OUT -->|定时重试/滞留回收| IDX
+    IDX --> VS[(向量库: 内存快照 / Qdrant)]
+    ADMIN[运维接口] -->|查询 FAILED / 重放| OUT
+```
+
+- `kb_index_outbox` 把「业务状态提交」与「向量写入」解耦；失败可重试，超限停在 FAILED 等人工重放。
+- 运维入口：`GET /api/admin/knowledge/outbox?status=FAILED`、`POST /api/admin/knowledge/outbox/{id}/retry`、`POST .../drain`。
+
+## 7. 横切能力
+
+| 能力 | 实现 | 边界 |
+| --- | --- | --- |
+| 可观测 | Micrometer + `/actuator/prometheus`；业务指标定时快照 8 个 Gauge | 采集端需自行部署 |
+| 审计 | 结构化审计 + actor/actor_type + PII 脱敏 | 到期清理，不做 WORM |
+| 限流 | 凭证固定窗口 + 租户日配额；local/Redis 计数 | Redis 未 live 验证 |
+| 通知 | direct / 进程内 MQ / RocketMQ | 进程内实现重启丢未消费 |
+| LLM 保护 | 全局并发信号量 + 重试退避 | 额度依赖下游 |
+| 韧性 | 出站熔断、队列有界、拒绝即转人工 | 无跨机房容灾 |
+
+## 8. 配置切换（默认单机，接口留口）
+
+| 维度 | 默认 | 可选 |
+| --- | --- | --- |
+| 数据库 | H2 文件 | MySQL profile |
+| 向量库 | 内存快照 | Qdrant REST |
+| 通知 | direct | mq / rocketmq |
+| 限流存储 | local | redis |
+| 会话存储 | local | jdbc 共享表 |
+| 图任务队列 | 本地线程池 | jdbc 共享任务表 |
+| 工单号 | local | worker 号段 |
+| 云数据源 | sim | http |
+
+每处切换都是「两套真实实现」，不是空接口占位。

@@ -83,3 +83,13 @@ groups:
         annotations:
           summary: "通知重试耗尽进入死信"
           description: "过去 10 分钟 {{ $value }} 条通知进入死信,检查 webhook 配置与网络"
+
+      - alert: DolphinKnowledgeOutboxBacklog
+        expr: kb_index_outbox_pending > 20
+        for: 10m
+        labels:
+          severity: warning
+          type: knowledge-outbox
+        annotations:
+          summary: "知识索引 outbox 待办积压"
+          description: "PENDING 已 {{ $value }} 条并持续 10 分钟,检查 embedding/向量库与定时任务"

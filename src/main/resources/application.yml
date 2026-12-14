@@ -38,6 +38,15 @@ spring:
         options:
           model: ${DOLPHIN_EMBED_MODEL:text-embedding-v4}
 
+# ---- OpenAPI/Swagger UI:http://localhost:8080/swagger-ui.html --------------------
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: method
+
 logging:
   level:
     com.dolphin: DEBUG

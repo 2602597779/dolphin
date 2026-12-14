@@ -11,6 +11,7 @@ import com.dolphin.ticket.memory.TicketCheckpointStore;
 import com.dolphin.ticket.orchestration.state.TicketState;
 import com.dolphin.ticket.service.ApprovalService;
 import com.dolphin.ticket.service.ConversationService;
+import com.dolphin.ticket.service.SubmitIdempotencyService;
 import com.dolphin.ticket.service.TicketAsyncProperties;
 import com.dolphin.ticket.service.TicketEventPublisher;
 import com.dolphin.ticket.service.TicketGraphRunner;
@@ -60,10 +61,14 @@ public class TicketController {
 
     private static final Logger log = LoggerFactory.getLogger(TicketController.class);
 
-    /** 提交请求体(title/tags 可选;title 为空时按原文截断派生) */
-    public record SubmitRequest(String message, String title, List<String> tags) {
+    /** 提交请求体(title/tags/requestId 可选;title 为空时按原文截断派生,requestId 用于入口幂等) */
+    public record SubmitRequest(String message, String title, List<String> tags, String requestId) {
         public SubmitRequest(String message) {
-            this(message, null, null);
+            this(message, null, null, null);
+        }
+
+        public SubmitRequest(String message, String title, List<String> tags) {
+            this(message, title, tags, null);
         }
     }
 
@@ -91,6 +96,7 @@ public class TicketController {
     }
 
     private final TicketService ticketService;
+    private final SubmitIdempotencyService submitIdempotencyService;
     private final AuthorizationService authorizationService;
     private final ApprovalService approvalService;
     private final ConversationService conversationService;
@@ -103,6 +109,7 @@ public class TicketController {
     private final TicketAsyncProperties asyncProperties;
 
     public TicketController(TicketService ticketService,
+                            SubmitIdempotencyService submitIdempotencyService,
                             AuthorizationService authorizationService,
                             ApprovalService approvalService,
                             ConversationService conversationService,
@@ -114,6 +121,7 @@ public class TicketController {
                             TicketEventPublisher eventPublisher,
                             TicketAsyncProperties asyncProperties) {
         this.ticketService = ticketService;
+        this.submitIdempotencyService = submitIdempotencyService;
         this.authorizationService = authorizationService;
         this.approvalService = approvalService;
         this.conversationService = conversationService;
@@ -137,6 +145,17 @@ public class TicketController {
             return ResponseEntity.badRequest().body(Map.of("error", "message 不能为空"));
         }
         String customerId = currentCustomer(httpRequest);
+        String requestId = normalizeRequestId(request.requestId());
+        String idempotencyScope = SubmitIdempotencyService.scopeOf(customerId);
+        // 入口幂等:同一凭证同一 requestId 重复提交直接回放首次工单,不重复建单/跑图
+        if (requestId != null) {
+            Optional<String> existing =
+                    submitIdempotencyService.findTicket(idempotencyScope, requestId);
+            if (existing.isPresent()) {
+                return accepted(existing.get(), true);
+            }
+        }
+
         String ticketId = ticketService.create(request.message(), customerId, "API",
                 request.title(), request.tags());
         // 对话线程首条消息:后续多轮 reply 的上下文来源(阶段4)
@@ -146,6 +165,14 @@ public class TicketController {
         if (!graphRunner.enqueueSubmitRound(ticketId, request.message())) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("error", "系统繁忙,受理队列已满,工单已转人工跟进: " + ticketId));
+        }
+        if (requestId != null) {
+            String winner =
+                    submitIdempotencyService.recordOrGet(idempotencyScope, requestId, ticketId);
+            // 并发下另一请求先写成功:回放先受理者,当前这单不再重复推进
+            if (!winner.equals(ticketId)) {
+                return accepted(winner, true);
+            }
         }
         return accepted(ticketId);
     }
@@ -348,7 +375,7 @@ public class TicketController {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("error", "系统繁忙,受理队列已满,工单已转人工跟进: " + id));
         }
-        Map<String, Object> body = acceptedBody(id);
+        Map<String, Object> body = acceptedBody(id, false);
         body.put("rounds", conversationService.count(id));
         return ResponseEntity.accepted()
                 .location(URI.create("/api/tickets/" + id + "/status"))
@@ -464,18 +491,33 @@ public class TicketController {
 
     /** 202 受理响应:状态 + 轮询/SSE 地址 */
     private ResponseEntity<Map<String, Object>> accepted(String ticketId) {
-        return ResponseEntity.accepted()
-                .location(URI.create("/api/tickets/" + ticketId + "/status"))
-                .body(acceptedBody(ticketId));
+        return accepted(ticketId, false);
     }
 
-    private Map<String, Object> acceptedBody(String ticketId) {
+    /** 受理响应;duplicated=true 表示命中入口幂等,回放的是首次受理的工单 */
+    private ResponseEntity<Map<String, Object>> accepted(String ticketId, boolean duplicated) {
+        return ResponseEntity.accepted()
+                .location(URI.create("/api/tickets/" + ticketId + "/status"))
+                .body(acceptedBody(ticketId, duplicated));
+    }
+
+    private Map<String, Object> acceptedBody(String ticketId, boolean duplicated) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("ticketId", ticketId);
         body.put("status", TicketService.STATUS_PROCESSING);
         body.put("accepted", true);
+        body.put("duplicated", duplicated);
         body.put("poll", "/api/tickets/" + ticketId + "/status");
         body.put("events", "/api/tickets/" + ticketId + "/events");
         return body;
+    }
+
+    /** requestId 归一化:空白视同未提供,长度超出表结构上限直接截断(幂等键只用于去重) */
+    private String normalizeRequestId(String requestId) {
+        if (requestId == null || requestId.isBlank()) {
+            return null;
+        }
+        String trimmed = requestId.trim();
+        return trimmed.length() > 128 ? trimmed.substring(0, 128) : trimmed;
     }
 }

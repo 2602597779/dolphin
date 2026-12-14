@@ -69,7 +69,9 @@ class ReplyFailureCompensationTest {
                 humanTicketPool, auditLogger, statusService, new TicketEventPublisher(),
                 mock(com.dolphin.ticket.service.QualityReviewService.class),
                 new LocalTicketTaskQueue(executor));
-        return new TicketController(ticketService, new AuthorizationService(ticketService),
+        return new TicketController(ticketService,
+                mock(com.dolphin.ticket.service.SubmitIdempotencyService.class),
+                new AuthorizationService(ticketService),
                 approvalService, conversationService,
                 checkpointStore, roundService, auditLogger, runner, statusService,
                 new TicketEventPublisher(), new TicketAsyncProperties());

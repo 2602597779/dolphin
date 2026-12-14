@@ -13,7 +13,16 @@ public interface KbIndexOutboxRepository extends JpaRepository<KbIndexOutboxEnti
 
     List<KbIndexOutboxEntity> findTop50ByStatusOrderByIdAsc(String status);
 
+    /** 管理接口按状态回查(最多 100 条,避免一次拉全表) */
+    List<KbIndexOutboxEntity> findTop100ByStatusOrderByIdAsc(String status);
+
     long countByStatus(String status);
+
+    /** 手工重放:仅 FAILED 可回到 PENDING,同时清零失败计数,重放后仍按 max-attempts 计 */
+    @Modifying
+    @Query("update KbIndexOutboxEntity e set e.status = 'PENDING', e.attempts = 0, "
+            + "e.lastError = null, e.updatedAt = :now where e.id = :id and e.status = 'FAILED'")
+    int requeueFailed(@Param("id") Long id, @Param("now") Instant now);
 
     /** 仅当仍处于期望状态时更新,返回 1 表示抢占成功 */
     @Modifying

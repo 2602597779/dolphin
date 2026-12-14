@@ -1,5 +1,7 @@
 # Dolphin — 云服务工单多智能体系统
 
+> 架构与边界：[docs/architecture.md](docs/architecture.md) · 已知限制：[docs/limitations.md](docs/limitations.md) · 架构决策：[docs/adr/](docs/adr/)
+
 ## 离线演示（offline profile）
 
 无需任何外部 API Key、无需联网，即可完整跑通工单多 Agent 演示链路。
@@ -1206,3 +1208,50 @@ bash demo/walkthrough.sh        # 可选 BASE_URL / API_KEY / IM_TOKEN / IM_AES_
 10. LLM 下游保护：`LlmGuard`（全系统模型调用统一闸：Semaphore 封顶+线性退避重试+指标，`com/dolphin/llm/`）
 11. IM 审批回调：`ApprovalCallbackController` → `ImCallbackAdapter`/`DingTalkCallbackAdapter`（验签+翻译）→ `ImCallbackDedupService`（幂等）→ `ApprovalService` + `TicketGraphRunner#enqueueApprovalResume`（`com/dolphin/im/`）
 12. 多实例留口与 D5 持久化：`ClusterConfig`（装配）→ `SessionStore`/`LocalSessionStore`/`JdbcSessionStore`、`TicketTaskQueue`/`LocalTicketTaskQueue`/`JdbcTicketTaskQueue`、`TicketIdGenerator` 双实现（`com/dolphin/cluster/`、`com/dolphin/router/`）
+
+## 可展示性（本地作品集）
+
+### 一条命令跑完整演示
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File demo/run-demo.ps1
+```
+
+脚本依次完成：离线打包 → 以 `offline` profile 在 `39999` 端口启动 jar（日志 `demo/demo-app.log`）→ 等待 `/actuator/health` 为 `UP` → 执行 `demo/walkthrough.sh` 八幕 → 退出时停止进程。不依赖 Docker、外部中间件或真实模型；可用 `-Port` / `-Mvn` / `-JavaHome` 覆盖默认值。
+
+### 在线接口文档
+
+启动后访问：
+
+- Swagger UI：`http://localhost:8080/swagger-ui.html`
+- OpenAPI JSON：`http://localhost:8080/v3/api-docs`
+
+接口文档只描述 HTTP 契约，不改变业务鉴权；需要鉴权的端点仍要带 `X-API-Key` / `X-Operator-Key` / Bearer。
+
+### 测试与覆盖率
+
+```bash
+mvn -o test
+```
+
+JaCoCo 在 `target/site/jacoco/index.html` 生成覆盖率报告；只报告不设阈值，避免历史模块拖垮构建。
+
+### 入口幂等
+
+`POST /api/tickets/submit` 支持可选 `requestId`：同一凭证（租户）下同一 `requestId` 重复提交只建一张单，第二次起返回首次 `ticketId` 且 `duplicated=true`，不重复跑图。幂等键落在 `request_idempotency(scope, idem_key)`，由数据库唯一约束兜底并发。
+
+### 索引 outbox 运维接口（`KNOWLEDGE_MANAGE`）
+
+- `GET /api/admin/knowledge/outbox?status=FAILED`：按状态回查 + 各状态计数
+- `POST /api/admin/knowledge/outbox/{id}/retry`：把 FAILED 重置为 PENDING 并立即消费一次
+- `POST /api/admin/knowledge/outbox/drain?batch=20`：手工消费一批 PENDING
+
+### 业务指标面板
+
+`dolphin.business.*` 的 8 个 Gauge（工单总量、自动化率、升级率、审批率、质检通过率、MTTR、SLA 合规率、CSAT）由 `BusinessMetricsBinder` 定时快照，已加入 `deploy/grafana/dashboards/dolphin-overview.json` 面板与 `deploy/prometheus/alert-rules.yml`（outbox 积压告警）。
+
+### 架构文档与 ADR
+
+- [docs/architecture.md](docs/architecture.md)：C4 上下文、分层、受理时序、状态图、认证授权、outbox、配置切换
+- [docs/limitations.md](docs/limitations.md)：真实上下游、业务域、工程运维、安全、AI 质量的诚实边界
+- [docs/adr/](docs/adr/)：零依赖安全、异步 202、索引 outbox、本地优先可切换、数据库唯一幂等、Flyway 基线、指标快照、诚实边界

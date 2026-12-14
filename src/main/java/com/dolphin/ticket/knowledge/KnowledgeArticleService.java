@@ -363,7 +363,13 @@ public class KnowledgeArticleService {
 
     // ---- 工单沉淀 / 种子 ----
 
-    /** 工单结单沉淀:只生成草稿,不进向量库;失败不阻断结单 */
+    /**
+     * 工单结单沉淀:只生成草稿,不进向量库;失败不阻断结单。
+     *
+     * <p>本方法由图线程直接调用(无外层事务),而 {@link #createDraft} 是同类自调用,
+     * 代理不生效;因此在入口处显式开启事务,保证 JPA flush 有 EntityManager 可用。
+     */
+    @Transactional
     public Optional<ArticleView> createDraftFromTicket(String ticketId, String title, String content,
                                                        String tenantId) {
         if (!properties.isAutoDraftFromTickets() || content == null || content.isBlank()) {
