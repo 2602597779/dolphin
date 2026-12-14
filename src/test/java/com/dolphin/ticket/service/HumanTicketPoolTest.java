@@ -3,6 +3,7 @@ package com.dolphin.ticket.service;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.repo.HumanTaskRepository;
 import com.dolphin.ticket.repo.TicketMessageEntity;
+import com.dolphin.ticket.routing.TicketRouter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -36,7 +37,8 @@ class HumanTicketPoolTest {
     private final TicketService ticketService = mock(TicketService.class);
 
     private HumanTicketPool pool() {
-        return new HumanTicketPool(repository, auditLogger, ticketService, conversationService);
+        return new HumanTicketPool(repository, auditLogger, ticketService, conversationService,
+                mock(TicketRouter.class));
     }
 
     @Test

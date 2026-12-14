@@ -5,6 +5,7 @@ import com.dolphin.identity.Role;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.repo.HumanTaskEntity;
 import com.dolphin.ticket.repo.HumanTaskRepository;
+import com.dolphin.ticket.routing.TicketRouter;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -35,17 +36,25 @@ public class HumanTicketPool {
     private final AuditLogger auditLogger;
     private final TicketService ticketService;
     private final ConversationService conversationService;
+    private final TicketRouter ticketRouter;
 
     public HumanTicketPool(HumanTaskRepository repository, AuditLogger auditLogger, TicketService ticketService,
-                           ConversationService conversationService) {
+                           ConversationService conversationService, TicketRouter ticketRouter) {
         this.repository = repository;
         this.auditLogger = auditLogger;
         this.ticketService = ticketService;
         this.conversationService = conversationService;
+        this.ticketRouter = ticketRouter;
     }
 
     /** 转人工落队列(同工单重复落队以最新一次为准:整行覆盖,状态回到 WAITING) */
     public HumanTask add(String ticketId, String reason, String detail) {
+        // 转人工前先按技能规则路由:命中即落团队/处理人,未命中保持共享池待认领
+        ticketRouter.route(ticketId).ifPresent(assignment -> {
+            ticketService.assign(ticketId, assignment.assignee(), assignment.teamId());
+            auditLogger.log(ticketId, "routing:assigned",
+                    "team=" + assignment.teamId() + " assignee=" + assignment.assignee());
+        });
         Instant now = Instant.now();
         repository.save(new HumanTaskEntity(ticketId, reason, detail, STATUS_WAITING, "", now, now));
         auditLogger.log(ticketId, "human-pool", "入队 reason=" + reason);

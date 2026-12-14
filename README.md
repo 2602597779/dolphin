@@ -1231,6 +1231,25 @@ bash demo/walkthrough.sh        # 可选 BASE_URL / API_KEY / IM_TOKEN / IM_AES_
 - 关联工单的变更受工单租户/team 数据范围约束；独立计划变更仅运营可见。
 - 执行/验证结果由调用方传入（编排层/演示），本模块不直接调用真实云 API。
 
+## 自动派单 / 技能路由
+
+转人工时按工单分类/子分类匹配静态规则，命中即落团队与处理人；未命中保持共享池待认领。规则在 `application.yml` 的 `dolphin.routing.rules` 中声明，按顺序第一条命中即停止，结果写入审计 `routing:assigned`。
+
+```yaml
+dolphin:
+  routing:
+    enabled: true
+    rules:
+      - category: 故障
+        subcategory: ECS
+        team-id: team-ops
+        assignee: op-demo-agent
+      - category: 咨询
+        team-id: team-ops
+```
+
+边界：规则是显式配置而非模型决策，可审计、可复现；暂不支持按技能标签、负载、在线状态动态选人，也没有规则管理 API/数据库表。
+
 ## 可展示性（本地作品集）
 
 ### 一条命令跑完整演示

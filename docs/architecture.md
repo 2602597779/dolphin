@@ -180,7 +180,22 @@ stateDiagram-v2
 - 可见性：关联工单的变更沿用工单的客户租户/运营 team 范围；独立变更仅运营可见。
 - 边界：执行/验证为确定性状态推进，真实云操作仍由编排层调用既有 `ActionExecutor`/`CloudApi`；本模块不直接发起外部写操作。
 
-## 9. 配置切换（默认单机，接口留口）
+## 9. 自动派单（技能路由）
+
+```mermaid
+flowchart LR
+    ESC[escalateHuman] --> ADD[HumanTicketPool.add]
+    ADD --> ROUTER[TicketRouter]
+    ROUTER -->|命中规则| ASSIGN[TicketService.assign<br/>team/assignee + 审计]
+    ROUTER -->|未命中| POOL[共享池 WAITING]
+    ASSIGN --> POOL
+```
+
+- 规则来自 `dolphin.routing.rules`（分类/子分类 → 团队/处理人），按声明顺序第一条命中。
+- 路由在转人工落库前执行，指派对人工池的 team 可见性立即生效。
+- 未命中不强制指派，继续由共享池认领，避免把工单塞进错误团队。
+
+## 10. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

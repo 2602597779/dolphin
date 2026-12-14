@@ -345,6 +345,21 @@ dolphin:
       # jdbc 实现:未终态任务滞留超过该时长判定为孤儿(标记 STUCK 告警,不重建执行)
       stale-after: ${DOLPHIN_CLUSTER_TASK_QUEUE_STALE_AFTER:5m}
 
+  # ---- 自动派单/技能路由(转人工时按分类/子分类匹配静态规则)------------------
+  # 规则按声明顺序匹配,第一条命中即落团队/处理人;未命中保持共享池待认领。
+  # 规则是显式配置而非模型决策:路由结果可审计、可复现。
+  routing:
+    enabled: ${DOLPHIN_ROUTING_ENABLED:true}
+    rules:
+      - category: 故障
+        subcategory: ECS
+        team-id: team-ops
+        assignee: op-demo-agent
+      - category: 故障
+        team-id: team-ops
+      - category: 咨询
+        team-id: team-ops
+
   # ---- 云服务数据源(可插拔:模拟器 / HTTP 真实云)----------------------------
   # 骨架期全部为 mock 值:provider=sim 时根本不读 cloud.* ;provider=http 时
   # base-url 默认指向本应用自己的 /__mock 端点,无外网即可跑通全链路。
