@@ -13,6 +13,7 @@ import com.dolphin.ticket.action.ActionProposal;
 import com.dolphin.ticket.action.ActionRegistry;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.knowledge.KnowledgeArticleService;
+import com.dolphin.ticket.rag.GroundednessChecker;
 import com.dolphin.ticket.rag.TicketRetriever;
 import com.dolphin.ticket.service.ApprovalService;
 import com.dolphin.ticket.service.ConversationService;
@@ -74,6 +75,7 @@ public class TicketGraphConfig {
                                        KbAnswerAgent kbAnswerAgent,
                                        ReplyAgent replyAgent,
                                        TicketRetriever ticketRetriever,
+                                       GroundednessChecker groundednessChecker,
                                        TicketService ticketService,
                                        ApprovalService approvalService,
                                        ActionRegistry actionRegistry,
@@ -135,6 +137,14 @@ public class TicketGraphConfig {
                     tenantOf(ticketService, state));
             String answer = kbAnswerAgent.answer(raw, classification, similar,
                     TicketState.str(state, TicketState.CONVERSATION_HISTORY, ""));
+            // 确定性支撑度检查:回答里的资源 ID/端口/错误码必须有检索出处;只留痕不改写
+            GroundednessChecker.Result groundedness = groundednessChecker.check(answer, similar);
+            if (!groundedness.grounded()) {
+                auditLogger.log(TicketState.str(state, TicketState.TICKET_ID, ""),
+                        "groundedness:unsupported",
+                        "facts=" + groundedness.unsupportedFacts()
+                                + " coverage=" + groundedness.factCoverage());
+            }
             Map<String, Object> out = new HashMap<>();
             out.put(TicketState.REPLY_DRAFT, answer == null ? "" : answer);
             out.put(TicketState.SIMILAR_TICKETS, similar);

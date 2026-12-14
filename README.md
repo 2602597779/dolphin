@@ -1292,6 +1292,22 @@ offline 桩会返回模拟 usage，离线演示也能看到 token 指标。
 
 > 边界：成本是估算，不含缓存折扣/阶梯价/币种换算；未配置价格的模型成本记 0，token 仍采集；当前指标按 model/action 聚合，**尚未按租户/工单归因**，也没有预算闸。
 
+## Groundedness（回答支撑度）
+
+确定性检查回答中的**高风险事实**是否能在检索证据中找到出处：
+
+- 资源/订单 ID：`i-abc123`、`sg-demo`、`RF-1`；
+- 两位以上数字（端口、错误码、配额、价格等），跳过列表序号。
+
+指标：
+
+- `dolphin_knowledge_groundedness_total{outcome=grounded|unsupported|no_evidence}`
+- `dolphin_knowledge_groundedness_fact_coverage`（0~1 分布）
+
+接入点：工单 `kbAnswer` 节点命中无出处事实时写审计 `groundedness:unsupported`；聊天 RAG 入口写 WARN 日志。当前**只留痕不改写回答**，避免在未评审口径前擅自降级。
+
+> 边界：词面匹配只是代理指标，不证明语义蕴含；无证据时不判负（`no_evidence`），避免把通用知识回答误报为幻觉；LLM-as-judge 与自动降级/转人工尚未接入。
+
 ## 可展示性（本地作品集）
 
 ### 一条命令跑完整演示

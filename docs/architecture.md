@@ -232,7 +232,26 @@ flowchart LR
 - 价格表 `dolphin.llm.pricing` 按每 1K token 输入/输出单价估算成本；未配置则成本为 0。
 - 边界：重试每次尝试都计费；流式 usage 语义需按 provider 校准；暂无租户/工单归因与预算闸。
 
-## 12. 配置切换（默认单机，接口留口）
+## 12. Groundedness（确定性支撑度）
+
+```mermaid
+flowchart LR
+    RET[检索证据] --> LLM[模型回答]
+    ANSWER[模型回答] --> CHECK[GroundednessChecker]
+    RET --> CHECK
+    CHECK -->|提取 ID/端口/错误码| COMPARE[词面核对]
+    COMPARE -->|全部有出处| OK[audit: ok + metrics]
+    COMPARE -->|存在无出处事实| WARN[audit: groundedness:unsupported]
+    OK --> OUT[返回原回答]
+    WARN --> OUT
+```
+
+- 事实提取：资源/订单 ID + 两位以上数字；行首列表序号先剔除。
+- 无证据 → `no_evidence`，不判负；有证据但事实缺失 → `unsupported`。
+- 当前只记录指标/审计，不改写回答；自动降级或转人工需结合产品口径另行评审。
+- 边界：词面代理，不等于语义蕴含；LLM-as-judge 未接入。
+
+## 13. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

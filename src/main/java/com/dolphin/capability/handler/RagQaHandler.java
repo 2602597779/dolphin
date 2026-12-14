@@ -5,8 +5,11 @@ import com.dolphin.capability.CapabilityHandler;
 import com.dolphin.llm.LlmGuard;
 import com.dolphin.router.DialogContext;
 import com.dolphin.ticket.rag.CitationPostProcessor;
+import com.dolphin.ticket.rag.GroundednessChecker;
 import com.dolphin.ticket.rag.KnowledgeQualityGate;
 import com.dolphin.ticket.rag.TicketRetriever;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Component;
 
@@ -22,15 +25,19 @@ import java.util.List;
 @Component
 public class RagQaHandler implements CapabilityHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(RagQaHandler.class);
     private static final int TOP_K = 4;
 
     private final ChatClient chat;
     private final TicketRetriever ticketRetriever;
     private final LlmGuard llmGuard;
+    private final GroundednessChecker groundednessChecker;
 
-    public RagQaHandler(ChatClient.Builder builder, TicketRetriever ticketRetriever, LlmGuard llmGuard) {
+    public RagQaHandler(ChatClient.Builder builder, TicketRetriever ticketRetriever, LlmGuard llmGuard,
+                        GroundednessChecker groundednessChecker) {
         this.ticketRetriever = ticketRetriever;
         this.llmGuard = llmGuard;
+        this.groundednessChecker = groundednessChecker;
         this.chat = builder.defaultSystem("""
                 你是云服务知识问答助手。请严格基于提供的资料回答用户问题,
                 资料中没有的信息要明确说明"资料中未提及",不要编造。
@@ -79,6 +86,12 @@ public class RagQaHandler implements CapabilityHandler {
                     .call().content(), "rag-qa");
             if (answer == null) {
                 return "知识问答暂时不可用,请稍后再试。";
+            }
+            // 确定性支撑度检查:回答里的资源 ID/端口/错误码必须能在资料中找到;
+            // 仅记录指标与日志,不改写回答(改写策略需结合产品口径单独评审)。
+            GroundednessChecker.Result check = groundednessChecker.check(answer, contexts);
+            if (!check.grounded()) {
+                log.warn("[groundedness] 回答存在无出处事实: {}", check.unsupportedFacts());
             }
             return CitationPostProcessor.process(answer, hits, true);
         } catch (Exception e) {
