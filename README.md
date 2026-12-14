@@ -89,10 +89,35 @@ curl.exe -s http://localhost:8080/api/human-tickets \
   -H "Authorization: Bearer eyJ..."
 ```
 
+**会话策略（access + refresh）**：
+
+| 配置 | 默认 | 行为 |
+|---|---|---|
+| `dolphin.auth.jwt.ttl` | 30 分钟 | 业务请求携带的 access token；过期后客户端静默刷新 |
+| `dolphin.auth.refresh.ttl` | 14 天 | 普通登录的绝对会话上限 |
+| `dolphin.auth.refresh.idle-timeout` | 60 分钟 | 超过该时长未刷新 → 撤销会话，需要重新登录 |
+| `dolphin.auth.refresh.remember-me-ttl` | 30 天 | 勾选「记住我」：上限更长，且不因空闲退出 |
+
+- **刷新轮换**：`POST /api/auth/refresh` 用 refresh token 换新 access + 新 refresh，旧 refresh 立即作废（重放 401）。
+- **登出**：`POST /api/auth/logout` 幂等撤销当前 refresh；access 在到期前仍有效，但无法续期。
+- **禁用联动**：刷新时重新加载用户并校验 `enabled`，禁用账号立即失效；`RefreshTokenService.revokeAll` 支持全端下线。
+- refresh token 是不透明随机串（256-bit），服务端只存 SHA-256；不塞进 JWT，避免撤销难题。
 - 零第三方依赖 HS256（JDK `HmacSHA256` + Base64URL）；只接受 `alg=HS256`，签名常量时间比较，强校验 `iss/exp`；篡改/过期/算法混淆一律 401。
 - 密码 PBKDF2-HMAC-SHA256 + 随机盐（`password_hash` 列，V14）；历史 SHA-256 账号首次登录成功后**透明升级**。
 - `X-Operator-Key` 继续兼容（demo/旧客户端），Bearer 优先；两者都不影响客户 `X-API-Key` 与租户隔离。
 - 生产必须注入 `DOLPHIN_AUTH_JWT_SECRET`（≥32 字节）；未配置时启动随机生成并 WARN，重启后旧令牌失效。
+
+```bash
+# 刷新(旧 refresh 随即失效)
+curl.exe -s -X POST http://localhost:8080/api/auth/refresh \
+  -H "Content-Type: application/json" \
+  --data-binary "{\"refreshToken\":\"<refresh>\"}"
+
+# 登出
+curl.exe -s -X POST http://localhost:8080/api/auth/logout \
+  -H "Content-Type: application/json" \
+  --data-binary "{\"refreshToken\":\"<refresh>\"}"
+```
 
 ```bash
 # 运营侧接口无凭证 → 401;客户 key 调运营接口 → 403

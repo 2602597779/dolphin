@@ -69,6 +69,13 @@ class AuthLoginIntegrationTest {
             appUserRepository.save(new AppUserEntity("u-legacy", "legacy", "历史账号",
                     AppUserService.hash(LEGACY_KEY), Role.AGENT, "team-ops", true, Instant.now()));
         }
+        // 测试间共享上下文:把可能被上个用例吊销的演示账号恢复,保证用例独立
+        appUserRepository.findById("u-agent").ifPresent(agent -> {
+            if (!agent.isEnabled()) {
+                agent.setEnabled(true);
+                appUserRepository.save(agent);
+            }
+        });
         if (appUserRepository.findById("u-disabled").isEmpty()) {
             appUserRepository.save(new AppUserEntity("u-disabled", "disabled", "已吊销账号",
                     AppUserService.hash(DISABLED_KEY), PasswordHasher.hash(DISABLED_KEY),
@@ -82,10 +89,84 @@ class AuthLoginIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty())
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.expiresIn").isNumber())
+                .andExpect(jsonPath("$.expiresIn").value(1800))
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshExpiresAt").isNotEmpty())
                 .andExpect(jsonPath("$.user.username").value("admin"))
                 .andExpect(jsonPath("$.user.role").value("ADMIN"))
                 .andExpect(jsonPath("$.user.teamId").value("team-ops"));
+    }
+
+    @Test
+    void refreshRotatesTokensAndRejectsReplay() throws Exception {
+        String originalRefresh = refreshOf("admin", OperatorSeeder.DEMO_KEY_ADMIN);
+
+        MvcResult refreshed = mockMvc.perform(post("/api/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthController.RefreshRequest(originalRefresh))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andReturn();
+        JsonNode body = objectMapper.readTree(refreshed.getResponse().getContentAsByteArray());
+        String newAccess = body.path("token").asText();
+        String newRefresh = body.path("refreshToken").asText();
+        assertThat(newRefresh).isNotEqualTo(originalRefresh);
+
+        mockMvc.perform(get("/api/metrics/summary")
+                        .header("Authorization", "Bearer " + newAccess))
+                .andExpect(status().isOk());
+
+        // 旧 refresh 已轮换作废:重放必须 401
+        mockMvc.perform(post("/api/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthController.RefreshRequest(originalRefresh))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logoutRevokesRefreshToken() throws Exception {
+        String refresh = refreshOf("admin", OperatorSeeder.DEMO_KEY_ADMIN);
+
+        mockMvc.perform(post("/api/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthController.RefreshRequest(refresh))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revoked").value(true));
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthController.RefreshRequest(refresh))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void disablingAccountBlocksRefresh() throws Exception {
+        String refresh = refreshOf("agent", OperatorSeeder.DEMO_KEY_AGENT);
+        AppUserEntity agent = appUserRepository.findById("u-agent").orElseThrow();
+        agent.setEnabled(false);
+        appUserRepository.save(agent);
+
+        mockMvc.perform(post("/api/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthController.RefreshRequest(refresh))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rememberMeIsAcceptedAndReturnsSession() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new AuthController.LoginRequest("admin",
+                                        OperatorSeeder.DEMO_KEY_ADMIN, true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty());
     }
 
     @Test
@@ -168,10 +249,17 @@ class AuthLoginIntegrationTest {
     }
 
     private String tokenOf(String username, String password) throws Exception {
+        return sessionOf(username, password).path("token").asText();
+    }
+
+    private String refreshOf(String username, String password) throws Exception {
+        return sessionOf(username, password).path("refreshToken").asText();
+    }
+
+    private JsonNode sessionOf(String username, String password) throws Exception {
         MvcResult result = mockMvc.perform(login(username, password))
                 .andExpect(status().isOk())
                 .andReturn();
-        JsonNode body = objectMapper.readTree(result.getResponse().getContentAsByteArray());
-        return body.path("token").asText();
+        return objectMapper.readTree(result.getResponse().getContentAsByteArray());
     }
 }
