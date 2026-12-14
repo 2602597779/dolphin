@@ -31,6 +31,12 @@ public enum Permission {
     KNOWLEDGE_REVIEW,
     /** 知识治理(归档/恢复/ACL/重建索引/删除) */
     KNOWLEDGE_MANAGE,
+    /** 查看变更单(客户仅本租户关联工单;运营按 team 范围) */
+    CHANGE_READ,
+    /** 创建/提交/执行/验证/回滚/取消变更 */
+    CHANGE_MANAGE,
+    /** 审批变更(会签链中的一票) */
+    CHANGE_APPROVE,
     /** 维护 SLA 策略(时限/暂停开关) */
     SLA_MANAGE,
     /** 用户/角色管理(预留) */

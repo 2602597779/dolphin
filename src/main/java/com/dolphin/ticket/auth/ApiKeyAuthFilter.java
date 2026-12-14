@@ -28,7 +28,8 @@ import java.util.Map;
  * </ul>
  *
  * <p>保护范围:{@code /api/tickets}、{@code /api/human-tickets}、{@code /api/metrics}、
- * {@code /api/knowledge}、{@code /api/sla}。告警 webhook、IM 回调由各自的签名/网络边界保护,本过滤器跳过。
+ * {@code /api/knowledge}、{@code /api/changes}、{@code /api/sla}。告警 webhook、IM 回调
+ * 由各自的签名/网络边界保护,本过滤器跳过。
  *
  * <p>安全语义:客户工单接口缺失/错误/已吊销凭证统一 401 + 同一文案,不给探测者反馈差异;
  * 运营接口无凭证时放行到授权拦截器,由 {@code @RequirePermission} 统一返回 401。
@@ -68,6 +69,7 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
                 || uri.startsWith("/api/human-tickets")
                 || uri.startsWith("/api/metrics")
                 || uri.startsWith("/api/knowledge")
+                || uri.startsWith("/api/changes")
                 || uri.startsWith("/api/sla"));
     }
 

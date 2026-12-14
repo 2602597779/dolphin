@@ -1209,6 +1209,28 @@ bash demo/walkthrough.sh        # 可选 BASE_URL / API_KEY / IM_TOKEN / IM_AES_
 11. IM 审批回调：`ApprovalCallbackController` → `ImCallbackAdapter`/`DingTalkCallbackAdapter`（验签+翻译）→ `ImCallbackDedupService`（幂等）→ `ApprovalService` + `TicketGraphRunner#enqueueApprovalResume`（`com/dolphin/im/`）
 12. 多实例留口与 D5 持久化：`ClusterConfig`（装配）→ `SessionStore`/`LocalSessionStore`/`JdbcSessionStore`、`TicketTaskQueue`/`LocalTicketTaskQueue`/`JdbcTicketTaskQueue`、`TicketIdGenerator` 双实现（`com/dolphin/cluster/`、`com/dolphin/router/`）
 
+## 变更管理（V17）
+
+把工单里的写操作沉淀为独立的变更单：`DRAFT → PENDING_APPROVAL → APPROVED/REJECTED → SUCCEEDED/FAILED → ROLLED_BACK/CANCELLED`。用于重启、放行端口、退款等影响面大的动作，避免只有「工单已审批」一层保护。
+
+| 接口 | 权限 | 说明 |
+|---|---|---|
+| `POST /api/changes` | CHANGE_MANAGE | 创建变更；`ticketId` 可空=独立计划变更 |
+| `GET /api/changes?status=&ticketId=` | CHANGE_READ | 列表；沿用工单租户/team 可见性 |
+| `GET /api/changes/{id}` | CHANGE_READ | 详情 + 审批链 |
+| `POST /api/changes/{id}/submit` | CHANGE_MANAGE | 提交会签 |
+| `POST /api/changes/{id}/approve` | CHANGE_APPROVE | 记录一票；任一驳回即 REJECTED，批准数达 `requiredApprovals` 才 APPROVED |
+| `POST /api/changes/{id}/execute` | CHANGE_MANAGE | 仅 APPROVED 可执行；结果落 SUCCEEDED/FAILED |
+| `POST /api/changes/{id}/verify` | CHANGE_MANAGE | 仅 SUCCEEDED 可验证，记录验证结论 |
+| `POST /api/changes/{id}/rollback` | CHANGE_MANAGE | 仅 SUCCEEDED/FAILED 可回滚，原因必填 |
+| `POST /api/changes/{id}/cancel` | CHANGE_MANAGE | DRAFT/PENDING_APPROVAL/APPROVED 可取消 |
+
+规则：
+- 会签按**不同审批人**计数，同一审批人重复决策返回 409；发起人不能审批自己的变更（ADMIN 除外）。
+- 状态机拒绝跳步：未审批不可执行、未执行不可验证、终态不可重复推进。
+- 关联工单的变更受工单租户/team 数据范围约束；独立计划变更仅运营可见。
+- 执行/验证结果由调用方传入（编排层/演示），本模块不直接调用真实云 API。
+
 ## 可展示性（本地作品集）
 
 ### 一条命令跑完整演示

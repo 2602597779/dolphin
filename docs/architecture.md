@@ -155,7 +155,32 @@ flowchart LR
 | LLM 保护 | 全局并发信号量 + 重试退避 | 额度依赖下游 |
 | 韧性 | 出站熔断、队列有界、拒绝即转人工 | 无跨机房容灾 |
 
-## 8. 配置切换（默认单机，接口留口）
+## 8. 变更管理（V17）
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: create (CHANGE_MANAGE)
+    DRAFT --> PENDING_APPROVAL: submit
+    PENDING_APPROVAL --> PENDING_APPROVAL: approve (未达会签数)
+    PENDING_APPROVAL --> APPROVED: 批准数 >= requiredApprovals
+    PENDING_APPROVAL --> REJECTED: 任一驳回
+    APPROVED --> SUCCEEDED: execute success
+    APPROVED --> FAILED: execute failed
+    SUCCEEDED --> ROLLED_BACK: rollback
+    FAILED --> ROLLED_BACK: rollback
+    DRAFT --> CANCELLED
+    PENDING_APPROVAL --> CANCELLED
+    APPROVED --> CANCELLED
+    SUCCEEDED --> SUCCEEDED: verify (记录结论)
+```
+
+- 变更单与工单是多对一：`change_request.ticket_id` 可空，空=独立计划变更。
+- 会签：`change_approval(change_id, approver)` 唯一，累计不同审批人的批准票；同一人不能重复投票。
+- 发起人不能审批自己的变更（ADMIN 除外），避免自审自批。
+- 可见性：关联工单的变更沿用工单的客户租户/运营 team 范围；独立变更仅运营可见。
+- 边界：执行/验证为确定性状态推进，真实云操作仍由编排层调用既有 `ActionExecutor`/`CloudApi`；本模块不直接发起外部写操作。
+
+## 9. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

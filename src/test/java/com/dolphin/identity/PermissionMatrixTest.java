@@ -37,6 +37,18 @@ class PermissionMatrixTest {
     }
 
     @Test
+    void changePermissionsAreLeastPrivilege() {
+        assertThat(PermissionMatrix.allows(Role.AGENT, Permission.CHANGE_MANAGE)).isTrue();
+        assertThat(PermissionMatrix.allows(Role.AGENT, Permission.CHANGE_APPROVE)).isFalse();
+        assertThat(PermissionMatrix.allows(Role.APPROVER, Permission.CHANGE_APPROVE)).isTrue();
+        assertThat(PermissionMatrix.allows(Role.APPROVER, Permission.CHANGE_MANAGE)).isFalse();
+        assertThat(PermissionMatrix.allows(Role.VIEWER, Permission.CHANGE_READ)).isTrue();
+        assertThat(PermissionMatrix.allows(Role.VIEWER, Permission.CHANGE_MANAGE)).isFalse();
+        assertThat(PermissionMatrix.allows(Role.CUSTOMER, Permission.CHANGE_READ)).isTrue();
+        assertThat(PermissionMatrix.allows(Role.CUSTOMER, Permission.CHANGE_MANAGE)).isFalse();
+    }
+
+    @Test
     void adminHasEveryPermission() {
         for (Permission permission : Permission.values()) {
             assertThat(PermissionMatrix.allows(Role.ADMIN, permission))
