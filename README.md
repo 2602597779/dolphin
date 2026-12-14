@@ -1250,6 +1250,25 @@ dolphin:
 
 边界：规则是显式配置而非模型决策，可审计、可复现；暂不支持按技能标签、负载、在线状态动态选人，也没有规则管理 API/数据库表。
 
+## Prompt 版本化与离线评测
+
+**版本化**
+- 提示词按 `prompts/<id>/<version>.st` 存放（如 `prompts/triage/v1.st`）。
+- `prompts/manifest.yml` 记录每个 Prompt 的 active 版本、负责人、更新日期与变更说明。
+- `dolphin.prompts.active.<id>` 可覆盖 active 版本；配置了不存在的版本**启动即失败**，不会静默加载旧文件。
+- 加载器启动时打印活跃版本，便于排障/面试确认当前口径。
+
+**离线评测门禁**
+- `src/test/resources/eval/triage-eval.jsonl`：12 条分诊用例，校验 `product/type/urgency`，准确率阈值 0.90。
+- `src/test/resources/eval/reply-eval.jsonl`：8 条回复用例，校验必须出现/禁止出现的措辞（重点防“未审批动作写成已执行”），通过率阈值 1.0。
+- `PromptContractTest`：manifest 完整性 + 每个 Prompt 的关键契约（高危取值、PROPOSAL/VERDICT 行、不得越权承诺）+ 缺失版本快速失败。
+
+```bash
+mvn -o test -Dtest=PromptContractTest,TriageEvalTest,ReplyEvalTest
+```
+
+> 边界：offline profile 用脚本化模型桩，评测的是「Prompt + 解析 + 兜底」流水线确定性，不等价于真实模型效果；真实模型 live 评测需单独配置 Key、样本与成本预算。
+
 ## 可展示性（本地作品集）
 
 ### 一条命令跑完整演示

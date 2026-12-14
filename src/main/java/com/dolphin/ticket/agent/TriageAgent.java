@@ -30,10 +30,11 @@ public class TriageAgent {
     private final ChatClient chatClient;
     private final LlmGuard llmGuard;
 
-    public TriageAgent(ChatClient.Builder chatClientBuilder, LlmGuard llmGuard) {
+    public TriageAgent(ChatClient.Builder chatClientBuilder, LlmGuard llmGuard,
+                       PromptLoader promptLoader) {
         this.llmGuard = llmGuard;
         this.chatClient = chatClientBuilder
-                .defaultSystem(PromptLoader.load("triage.st"))
+                .defaultSystem(promptLoader.load("triage.st"))
                 .build();
     }
 

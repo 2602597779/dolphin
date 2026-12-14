@@ -61,7 +61,8 @@ public class DiagnosisAgent {
                           DiagnosisTools diagnosisTools,
                           ActionRegistry actionRegistry,
                           ObjectMapper objectMapper,
-                          LlmGuard llmGuard) {
+                          LlmGuard llmGuard,
+                          PromptLoader promptLoader) {
         this.objectMapper = objectMapper;
         this.llmGuard = llmGuard;
         // 白名单动作目录注入系统提示词:注册表是"模型能建议什么"的唯一事实来源
@@ -69,7 +70,7 @@ public class DiagnosisAgent {
                 .map(d -> "- " + d.name() + ":" + d.displayName())
                 .collect(Collectors.joining("\n"));
         this.chatClient = chatClientBuilder
-                .defaultSystem(PromptLoader.load("diagnosis.st")
+                .defaultSystem(promptLoader.load("diagnosis.st")
                         + "\n可建议的白名单动作(action 只能取以下动作名之一):\n" + whitelist)
                 .defaultTools(resourceTools, diagnosisTools)
                 .build();

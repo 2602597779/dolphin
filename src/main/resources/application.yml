@@ -52,6 +52,15 @@ logging:
     com.dolphin: DEBUG
 
 dolphin:
+  # ---- Prompt 版本(active 版本缺省取 prompts/manifest.yml,此处显式覆盖便于审计)----
+  prompts:
+    active:
+      triage: v1
+      diagnosis: v1
+      kb-answer: v1
+      reply: v1
+      quality: v1
+
   # ---- 运营登录与 JWT(Phase 2:X-Operator-Key 仍兼容,登录换取 Bearer 令牌)----------
   auth:
     jwt:

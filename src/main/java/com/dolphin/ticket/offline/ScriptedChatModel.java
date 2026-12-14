@@ -15,9 +15,9 @@ import java.util.stream.Collectors;
 /**
  * 脚本化 ChatModel 桩:offline 演示模式专用,按系统提示词特征识别调用方并返回固定话术。
  *
- * <p>识别标记与各 Agent 的系统提示词(prompts/*.st)一一对应:
- * 分诊助手→triage.st、故障诊断专家→diagnosis.st、知识问答助手→kb-answer.st、
- * 回复撰写助手→reply.st、质检→quality.st。剧本内容按用户消息关键词判定,
+ * <p>识别标记与各 Agent 的系统提示词(prompts/&lt;id&gt;/&lt;version&gt;.st)一一对应:
+ * 分诊助手→triage、故障诊断专家→diagnosis、知识问答助手→kb-answer、
+ * 回复撰写助手→reply、质检→quality。剧本内容按用户消息关键词判定,
  * 诊断剧本按契约在报告末行输出 PROPOSAL:NONE 或 PROPOSAL:{json} 结构化动作建议,
  * 由 DiagnosisAgent 解析后驱动三条路由(进审批/免审批直执/无动作结单)。
  */

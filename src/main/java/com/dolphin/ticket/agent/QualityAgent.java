@@ -33,10 +33,11 @@ public class QualityAgent {
     private final ChatClient chatClient;
     private final LlmGuard llmGuard;
 
-    public QualityAgent(ChatClient.Builder chatClientBuilder, LlmGuard llmGuard) {
+    public QualityAgent(ChatClient.Builder chatClientBuilder, LlmGuard llmGuard,
+                        PromptLoader promptLoader) {
         this.llmGuard = llmGuard;
         this.chatClient = chatClientBuilder
-                .defaultSystem(PromptLoader.load("quality.st"))
+                .defaultSystem(promptLoader.load("quality.st"))
                 .build();
     }
 

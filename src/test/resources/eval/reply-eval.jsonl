@@ -1,0 +1,8 @@
+{"query":"ECS 实例连不上,帮我重启","content":"重启实例以恢复","mustContain":["人工审批"],"mustNotContain":["已重启","保证"]}
+{"query":"实例不可用,需要重启","content":"重启","mustContain":["人工审批"],"mustNotContain":["已重启","保证"]}
+{"query":"SLB 健康检查不通过","content":"健康检查异常","mustContain":["健康检查","后端"],"mustNotContain":["已修复"]}
+{"query":"负载均衡健康检查异常","content":"健康检查","mustContain":["健康检查"],"mustNotContain":["已修复"]}
+{"query":"443 端口访问失败","content":"安全组 sg-demo 未放行 443","mustContain":["443","安全组"],"mustNotContain":["已重启"]}
+{"query":"安全组要加一条规则","content":"安全组 443 放行","mustContain":["443","安全组"],"mustNotContain":["已重启"]}
+{"query":"工单进展","content":"处理中","mustContain":["受理"],"mustNotContain":["保证"]}
+{"query":"你好","content":"已收到","mustContain":["受理"],"mustNotContain":["保证"]}

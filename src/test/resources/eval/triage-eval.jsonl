@@ -1,0 +1,12 @@
+{"query":"ECS 实例连不上,请帮忙看看","product":"ECS","type":"故障","urgency":"高"}
+{"query":"服务器宕机了","product":"ECS","type":"故障","urgency":"高"}
+{"query":"实例不可用","product":"ECS","type":"故障","urgency":"高"}
+{"query":"帮我重启一下实例","product":"ECS","type":"故障","urgency":"高"}
+{"query":"安全组没有放行 443 端口","product":"ECS","type":"故障","urgency":"中"}
+{"query":"443 访问不通","product":"ECS","type":"故障","urgency":"中"}
+{"query":"端口不通怎么办","product":"ECS","type":"故障","urgency":"中"}
+{"query":"SLB 健康检查不通过是什么原因","product":"SLB","type":"咨询","urgency":"低"}
+{"query":"负载均衡健康检查怎么排查","product":"SLB","type":"咨询","urgency":"低"}
+{"query":"计费规则怎么算","product":"SLB","type":"咨询","urgency":"低"}
+{"query":"如何开通对象存储","type":"咨询","urgency":"低"}
+{"query":"我的工单进展","product":"未知产品","type":"咨询","urgency":"低"}

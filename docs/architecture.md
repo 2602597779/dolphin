@@ -195,7 +195,26 @@ flowchart LR
 - 路由在转人工落库前执行，指派对人工池的 team 可见性立即生效。
 - 未命中不强制指派，继续由共享池认领，避免把工单塞进错误团队。
 
-## 10. 配置切换（默认单机，接口留口）
+## 10. Prompt 版本化与离线评测
+
+```mermaid
+flowchart LR
+    CFG[dolphin.prompts.active.*] --> RESOLVE[PromptLoader 解析 active 版本]
+    MAN[prompts/manifest.yml] --> RESOLVE
+    RESOLVE -->|文件缺失| FAIL[启动失败]
+    RESOLVE --> FILE[prompts/id/version.st]
+    FILE --> AGENT[Triage/Diagnosis/KbAnswer/Reply/Quality]
+    EVAL[triage/reply 评测集] --> GATE[准确率/契约阈值]
+    CONTRACT[Prompt 契约测试] --> GATE
+    GATE -->|低于阈值| RED[构建失败]
+```
+
+- 版本来源优先级：`dolphin.prompts.active.<id>` > manifest 的 active > v1。
+- 启动校验 active 文件存在，缺失即失败；加载器打印活跃版本。
+- 门禁：分诊准确率 ≥0.90、回复措辞契约 100%、Prompt 关键约束不可缺失。
+- 边界：offline 评测验证流水线与契约，不代表真实模型效果；无 A/B 灰度、在线编辑、Prompt 级成本归因。
+
+## 11. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

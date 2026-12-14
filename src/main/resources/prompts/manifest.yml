@@ -1,0 +1,27 @@
+# Prompt 版本清单:active 版本由 dolphin.prompts.active.<id> 覆盖,缺省用这里的 active。
+# 每个 active 版本必须有对应的 prompts/<id>/<version>.st,启动时校验,缺失即快速失败。
+triage:
+  active: v1
+  owner: ticket-platform
+  updated: 2026-12-14
+  changelog: 从内联提示词抽取,固化 product/type/urgency 契约与四类取值
+diagnosis:
+  active: v1
+  owner: ticket-platform
+  updated: 2026-12-14
+  changelog: 固化根因假设、工具取证与 PROPOSAL 动作契约行
+kb-answer:
+  active: v1
+  owner: knowledge-platform
+  updated: 2026-12-14
+  changelog: 固化片段优先、无依据不编造数字的回答边界
+reply:
+  active: v1
+  owner: ticket-platform
+  updated: 2026-12-14
+  changelog: 固化客户可见措辞、未审批动作不得承诺
+quality:
+  active: v1
+  owner: quality-platform
+  updated: 2026-12-14
+  changelog: 固化合规/准确/语气三维度与 VERDICT 结论行

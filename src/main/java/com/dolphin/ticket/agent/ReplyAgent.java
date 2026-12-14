@@ -15,10 +15,11 @@ public class ReplyAgent {
     private final ChatClient chatClient;
     private final LlmGuard llmGuard;
 
-    public ReplyAgent(ChatClient.Builder chatClientBuilder, LlmGuard llmGuard) {
+    public ReplyAgent(ChatClient.Builder chatClientBuilder, LlmGuard llmGuard,
+                      PromptLoader promptLoader) {
         this.llmGuard = llmGuard;
         this.chatClient = chatClientBuilder
-                .defaultSystem(PromptLoader.load("reply.st"))
+                .defaultSystem(promptLoader.load("reply.st"))
                 .build();
     }
 

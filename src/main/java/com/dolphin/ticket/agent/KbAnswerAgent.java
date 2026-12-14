@@ -20,10 +20,11 @@ public class KbAnswerAgent {
     private final ChatClient chatClient;
     private final LlmGuard llmGuard;
 
-    public KbAnswerAgent(ChatClient.Builder chatClientBuilder, LlmGuard llmGuard) {
+    public KbAnswerAgent(ChatClient.Builder chatClientBuilder, LlmGuard llmGuard,
+                         PromptLoader promptLoader) {
         this.llmGuard = llmGuard;
         this.chatClient = chatClientBuilder
-                .defaultSystem(PromptLoader.load("kb-answer.st"))
+                .defaultSystem(promptLoader.load("kb-answer.st"))
                 .build();
     }
 
