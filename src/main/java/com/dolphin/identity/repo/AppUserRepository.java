@@ -8,4 +8,6 @@ import java.util.Optional;
 public interface AppUserRepository extends JpaRepository<AppUserEntity, String> {
 
     Optional<AppUserEntity> findByApiKeyHash(String apiKeyHash);
+
+    Optional<AppUserEntity> findByUsername(String username);
 }

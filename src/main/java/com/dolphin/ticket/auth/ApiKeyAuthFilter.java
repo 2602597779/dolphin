@@ -2,6 +2,7 @@ package com.dolphin.ticket.auth;
 
 import com.dolphin.customer.CustomerService;
 import com.dolphin.identity.AppUserService;
+import com.dolphin.identity.JwtService;
 import com.dolphin.identity.Principal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
@@ -43,17 +44,20 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
 
     private static final String CUSTOMER_HEADER = "X-API-Key";
     private static final String OPERATOR_HEADER = "X-Operator-Key";
+    private static final String BEARER_PREFIX = "Bearer ";
     private static final String TICKET_PATH = "/api/tickets";
     private static final String ERROR_MESSAGE = "认证失败:请提供有效的 X-API-Key";
 
     private final CustomerService customerService;
     private final AppUserService appUserService;
+    private final JwtService jwtService;
     private final ObjectMapper objectMapper;
 
     public ApiKeyAuthFilter(CustomerService customerService, AppUserService appUserService,
-                            ObjectMapper objectMapper) {
+                            JwtService jwtService, ObjectMapper objectMapper) {
         this.customerService = customerService;
         this.appUserService = appUserService;
+        this.jwtService = jwtService;
         this.objectMapper = objectMapper;
     }
 
@@ -101,7 +105,20 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
                 .orElse(null);
     }
 
+    /**
+     * 运营主体解析:优先 {@code Authorization: Bearer <JWT>},无 Bearer 时兼容静态
+     * {@code X-Operator-Key}。Bearer 存在但无效时不再回退——避免"坏令牌 + 旧 key"被静默放行。
+     */
     private Principal resolveOperator(HttpServletRequest request) {
+        String authorization = request.getHeader("Authorization");
+        if (authorization != null && authorization.regionMatches(true, 0, BEARER_PREFIX, 0,
+                BEARER_PREFIX.length())) {
+            String token = authorization.substring(BEARER_PREFIX.length()).trim();
+            return jwtService.parse(token)
+                    .map(claims -> Principal.operator(claims.userId(), claims.displayName(),
+                            claims.role(), claims.teamId()))
+                    .orElse(null);
+        }
         String operatorKey = request.getHeader(OPERATOR_HEADER);
         if (operatorKey == null || operatorKey.isBlank()) {
             return null;

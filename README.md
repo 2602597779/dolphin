@@ -76,6 +76,24 @@ curl.exe -s "http://localhost:8080/api/tickets?limit=20" -H "X-API-Key: ak-demo-
 - 人工池列表、认领、完结、时间线、附件沿用同一口径；跨 team 认领返回 404；
 - 未指派工单作为共享队列对所有运营可见，避免“新单无人能认领”；指标仍为全租户聚合，仅受 `METRICS_READ` 控制。
 
+**登录与 JWT**（`POST /api/auth/login`）：
+
+```bash
+# 演示账号的密码 = 对应 demo key(生产由入驻流程发放)
+curl.exe -s -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  --data-binary "{\"username\":\"agent\",\"password\":\"op-demo-agent\"}"
+# → {"token":"eyJ...","tokenType":"Bearer","expiresIn":28800,"user":{...}}
+
+curl.exe -s http://localhost:8080/api/human-tickets \
+  -H "Authorization: Bearer eyJ..."
+```
+
+- 零第三方依赖 HS256（JDK `HmacSHA256` + Base64URL）；只接受 `alg=HS256`，签名常量时间比较，强校验 `iss/exp`；篡改/过期/算法混淆一律 401。
+- 密码 PBKDF2-HMAC-SHA256 + 随机盐（`password_hash` 列，V14）；历史 SHA-256 账号首次登录成功后**透明升级**。
+- `X-Operator-Key` 继续兼容（demo/旧客户端），Bearer 优先；两者都不影响客户 `X-API-Key` 与租户隔离。
+- 生产必须注入 `DOLPHIN_AUTH_JWT_SECRET`（≥32 字节）；未配置时启动随机生成并 WARN，重启后旧令牌失效。
+
 ```bash
 # 运营侧接口无凭证 → 401;客户 key 调运营接口 → 403
 curl.exe -s http://localhost:8080/api/metrics/summary

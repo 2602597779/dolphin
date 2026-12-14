@@ -31,6 +31,10 @@ public class AppUserEntity {
     @Column(name = "api_key_hash", nullable = false, unique = true, length = 128)
     private String apiKeyHash;
 
+    /** 登录密码哈希(PBKDF2;历史行为 null,登录成功时透明升级) */
+    @Column(name = "password_hash", length = 160)
+    private String passwordHash;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "role_name", nullable = false, length = 32)
     private Role role;
@@ -49,10 +53,16 @@ public class AppUserEntity {
 
     public AppUserEntity(String id, String username, String displayName, String apiKeyHash,
                          Role role, String teamId, boolean enabled, Instant createdAt) {
+        this(id, username, displayName, apiKeyHash, null, role, teamId, enabled, createdAt);
+    }
+
+    public AppUserEntity(String id, String username, String displayName, String apiKeyHash,
+                         String passwordHash, Role role, String teamId, boolean enabled, Instant createdAt) {
         this.id = id;
         this.username = username;
         this.displayName = displayName;
         this.apiKeyHash = apiKeyHash;
+        this.passwordHash = passwordHash;
         this.role = role;
         this.teamId = teamId;
         this.enabled = enabled;
@@ -73,6 +83,14 @@ public class AppUserEntity {
 
     public String getApiKeyHash() {
         return apiKeyHash;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 
     public Role getRole() {

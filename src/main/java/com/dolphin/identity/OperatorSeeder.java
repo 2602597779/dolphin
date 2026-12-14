@@ -39,13 +39,17 @@ public class OperatorSeeder implements CommandLineRunner {
         }
         Instant now = Instant.now();
         repository.save(new AppUserEntity("u-admin", "admin", "运营管理员",
-                AppUserService.hash(DEMO_KEY_ADMIN), Role.ADMIN, "team-ops", true, now));
+                AppUserService.hash(DEMO_KEY_ADMIN), PasswordHasher.hash(DEMO_KEY_ADMIN),
+                Role.ADMIN, "team-ops", true, now));
         repository.save(new AppUserEntity("u-approver", "approver", "审批专员",
-                AppUserService.hash(DEMO_KEY_APPROVER), Role.APPROVER, "team-ops", true, now));
+                AppUserService.hash(DEMO_KEY_APPROVER), PasswordHasher.hash(DEMO_KEY_APPROVER),
+                Role.APPROVER, "team-ops", true, now));
         repository.save(new AppUserEntity("u-agent", "agent", "客服坐席",
-                AppUserService.hash(DEMO_KEY_AGENT), Role.AGENT, "team-ops", true, now));
+                AppUserService.hash(DEMO_KEY_AGENT), PasswordHasher.hash(DEMO_KEY_AGENT),
+                Role.AGENT, "team-ops", true, now));
         repository.save(new AppUserEntity("u-viewer", "viewer", "只读运营",
-                AppUserService.hash(DEMO_KEY_VIEWER), Role.VIEWER, "team-ops", true, now));
+                AppUserService.hash(DEMO_KEY_VIEWER), PasswordHasher.hash(DEMO_KEY_VIEWER),
+                Role.VIEWER, "team-ops", true, now));
         log.warn("[identity] 已灌入演示运营人员 admin/approver/agent/viewer(固定 demo key,仅限演示环境)");
     }
 }
