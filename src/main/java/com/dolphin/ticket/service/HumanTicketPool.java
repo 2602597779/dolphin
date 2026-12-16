@@ -3,6 +3,7 @@ package com.dolphin.ticket.service;
 import com.dolphin.identity.Principal;
 import com.dolphin.identity.Role;
 import com.dolphin.ticket.infra.audit.AuditLogger;
+import com.dolphin.ticket.knowledge.KnowledgeArticleService;
 import com.dolphin.ticket.repo.HumanTaskEntity;
 import com.dolphin.ticket.repo.HumanTaskRepository;
 import com.dolphin.ticket.routing.TicketRouter;
@@ -37,14 +38,20 @@ public class HumanTicketPool {
     private final TicketService ticketService;
     private final ConversationService conversationService;
     private final TicketRouter ticketRouter;
+    private final QualityReviewService qualityReviewService;
+    private final KnowledgeArticleService knowledgeArticleService;
 
     public HumanTicketPool(HumanTaskRepository repository, AuditLogger auditLogger, TicketService ticketService,
-                           ConversationService conversationService, TicketRouter ticketRouter) {
+                           ConversationService conversationService, TicketRouter ticketRouter,
+                           QualityReviewService qualityReviewService,
+                           KnowledgeArticleService knowledgeArticleService) {
         this.repository = repository;
         this.auditLogger = auditLogger;
         this.ticketService = ticketService;
         this.conversationService = conversationService;
         this.ticketRouter = ticketRouter;
+        this.qualityReviewService = qualityReviewService;
+        this.knowledgeArticleService = knowledgeArticleService;
     }
 
     /** 转人工落队列(同工单重复落队以最新一次为准:整行覆盖,状态回到 WAITING) */
@@ -149,17 +156,44 @@ public class HumanTicketPool {
                     ticketService.updateStatus(ticketId, TicketService.STATUS_CLOSED);
                     // 客户线程缺最后一环时,人工完结后客户看到的仍是"已转人工"而不知处理结果;
                     // 这里补一条系统侧答复,线程闭环可回看(重复 resolve 已被状态过滤拦截,不会重复落消息)
-                    conversationService.appendAgent(ticketId, note == null || note.isBlank()
+                    String finalReply = note == null || note.isBlank()
                             ? "人工处理完成,工单已结单"
-                            : "人工处理完成: " + note);
+                            : "人工处理完成: " + note;
+                    conversationService.appendAgent(ticketId, finalReply);
                     if (principal == null) {
                         auditLogger.log(ticketId, "human-pool", "完结 note=" + (note == null ? "" : note));
                     } else {
                         auditLogger.log(ticketId, "human-pool",
                                 "完结 note=" + (note == null ? "" : note), principal);
                     }
+                    afterHumanClosed(ticketId, finalReply);
                     return toDto(e);
                 });
+    }
+
+    /**
+     * 人工结单后的收尾旁路:与 AI 结单同口径调度质检、沉淀知识草稿。
+     *
+     * <p>失败只告警,不影响已经完成的人工结单;质检驳回会由事件监听器重新入池。
+     */
+    private void afterHumanClosed(String ticketId, String finalReply) {
+        try {
+            qualityReviewService.reviewAsync(ticketId, finalReply);
+        } catch (Exception e) {
+            auditLogger.log(ticketId, "quality-review", "调度失败: " + e.getMessage());
+        }
+        try {
+            String title = ticketService.get(ticketId)
+                    .map(TicketService.Ticket::title)
+                    .filter(t -> t != null && !t.isBlank())
+                    .orElse("工单 #" + ticketId + " 处理结论");
+            String tenantId = ticketService.get(ticketId)
+                    .map(TicketService.Ticket::customerId)
+                    .orElse(null);
+            knowledgeArticleService.createDraftFromTicket(ticketId, title, finalReply, tenantId);
+        } catch (Exception e) {
+            auditLogger.log(ticketId, "kb-draft", "人工结单沉淀失败: " + e.getMessage());
+        }
     }
 
     private static HumanTask toDto(HumanTaskEntity e) {

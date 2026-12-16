@@ -14,7 +14,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -35,10 +37,13 @@ class HumanTicketPoolTest {
 
     private final AuditLogger auditLogger = mock(AuditLogger.class);
     private final TicketService ticketService = mock(TicketService.class);
+    private final QualityReviewService qualityReviewService = mock(QualityReviewService.class);
+    private final com.dolphin.ticket.knowledge.KnowledgeArticleService knowledgeArticleService =
+            mock(com.dolphin.ticket.knowledge.KnowledgeArticleService.class);
 
     private HumanTicketPool pool() {
         return new HumanTicketPool(repository, auditLogger, ticketService, conversationService,
-                mock(TicketRouter.class));
+                mock(TicketRouter.class), qualityReviewService, knowledgeArticleService);
     }
 
     @Test
@@ -88,6 +93,10 @@ class HumanTicketPoolTest {
         assertEquals(HumanTicketPool.STATUS_RESOLVED, resolved.get().status());
         // 完结联动工单状态转 CLOSED
         verify(ticketService).updateStatus("T1", TicketService.STATUS_CLOSED);
+        // 人工结单与 AI 结单同口径:调度质检 + 沉淀知识草稿
+        verify(qualityReviewService).reviewAsync("T1", "人工处理完成: 已人工处理恢复");
+        verify(knowledgeArticleService).createDraftFromTicket(
+                eq("T1"), anyString(), eq("人工处理完成: 已人工处理恢复"), any());
     }
 
     @Test

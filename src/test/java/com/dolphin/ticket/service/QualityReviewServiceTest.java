@@ -3,6 +3,7 @@ package com.dolphin.ticket.service;
 import com.dolphin.ticket.agent.QualityAgent;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.concurrent.Executor;
 
@@ -24,10 +25,11 @@ class QualityReviewServiceTest {
     private final QualityAgent qualityAgent = mock(QualityAgent.class);
     private final TicketService ticketService = mock(TicketService.class);
     private final AuditLogger auditLogger = mock(AuditLogger.class);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     private final Executor directExecutor = Runnable::run;
 
     private QualityReviewService service() {
-        return new QualityReviewService(qualityAgent, ticketService, auditLogger, directExecutor);
+        return new QualityReviewService(qualityAgent, ticketService, auditLogger, events, directExecutor);
     }
 
     @Test
@@ -50,6 +52,7 @@ class QualityReviewServiceTest {
 
         verify(ticketService).updateStatus("T2", TicketService.STATUS_ESCALATED);
         verify(auditLogger).log(eq("T2"), eq("quality-review"), contains("REJECTED"));
+        verify(events).publishEvent(new QualityReviewRejectedEvent("T2", "承诺了未经审批的重启。"));
     }
 
     @Test

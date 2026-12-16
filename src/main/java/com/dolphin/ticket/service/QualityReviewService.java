@@ -6,6 +6,7 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.Executor;
@@ -28,12 +29,14 @@ public class QualityReviewService {
     private final QualityAgent qualityAgent;
     private final TicketService ticketService;
     private final AuditLogger auditLogger;
+    private final ApplicationEventPublisher events;
     private final Executor executor;
     private final ExecutorService ownedPool;
 
     @Autowired
-    public QualityReviewService(QualityAgent qualityAgent, TicketService ticketService, AuditLogger auditLogger) {
-        this(qualityAgent, ticketService, auditLogger,
+    public QualityReviewService(QualityAgent qualityAgent, TicketService ticketService, AuditLogger auditLogger,
+                                ApplicationEventPublisher events) {
+        this(qualityAgent, ticketService, auditLogger, events,
                 Executors.newSingleThreadExecutor(r -> {
                     Thread t = new Thread(r, "ticket-quality");
                     t.setDaemon(true);
@@ -43,10 +46,11 @@ public class QualityReviewService {
 
     /** 测试构造器:注入同步 Executor(Runnable::run)即可同步验证完整链路 */
     QualityReviewService(QualityAgent qualityAgent, TicketService ticketService,
-                         AuditLogger auditLogger, Executor executor) {
+                         AuditLogger auditLogger, ApplicationEventPublisher events, Executor executor) {
         this.qualityAgent = qualityAgent;
         this.ticketService = ticketService;
         this.auditLogger = auditLogger;
+        this.events = events;
         this.executor = executor;
         this.ownedPool = null;
     }
@@ -81,6 +85,7 @@ public class QualityReviewService {
             ticketService.updateStatus(ticketId, TicketService.STATUS_ESCALATED);
             auditLogger.log(ticketId, "quality-review",
                     "REJECTED → 已重开人工复核 opinion=" + verdict.opinion());
+            events.publishEvent(new QualityReviewRejectedEvent(ticketId, verdict.opinion()));
         } catch (Exception e) {
             log.error("[quality] 异步质检异常 ticketId={}", ticketId, e);
         }

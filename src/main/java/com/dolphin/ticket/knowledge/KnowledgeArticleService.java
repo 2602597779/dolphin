@@ -375,6 +375,10 @@ public class KnowledgeArticleService {
         if (!properties.isAutoDraftFromTickets() || content == null || content.isBlank()) {
             return Optional.empty();
         }
+        if (articleRepository.existsBySourceTicketId(ticketId)) {
+            log.debug("[kb] 工单已沉淀过草稿,跳过重复创建 ticketId={}", ticketId);
+            return Optional.empty();
+        }
         try {
             String visibility = tenantId == null || tenantId.isBlank()
                     ? KbArticleEntity.VISIBILITY_GLOBAL : KbArticleEntity.VISIBILITY_TENANT;

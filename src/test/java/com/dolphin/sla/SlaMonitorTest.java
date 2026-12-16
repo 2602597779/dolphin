@@ -75,7 +75,9 @@ class SlaMonitorTest {
         auditLogger = new AuditLogger(new CloudApiProperties(), auditLogRepository);
         pool = new HumanTicketPool(humanTaskRepository, auditLogger,
                 new TicketService(ticketRepository, new LocalTicketIdGenerator()),
-                mock(ConversationService.class), mock(com.dolphin.ticket.routing.TicketRouter.class));
+                mock(ConversationService.class), mock(com.dolphin.ticket.routing.TicketRouter.class),
+                mock(com.dolphin.ticket.service.QualityReviewService.class),
+                mock(com.dolphin.ticket.knowledge.KnowledgeArticleService.class));
         // 秒级时限,固定时钟推进判定,无需真实等待
         properties = new SlaProperties();
         properties.setResponse(Map.of("P1", Duration.ofSeconds(30), "P2", Duration.ofMinutes(30),

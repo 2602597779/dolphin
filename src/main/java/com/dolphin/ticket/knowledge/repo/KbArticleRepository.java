@@ -14,4 +14,7 @@ public interface KbArticleRepository extends JpaRepository<KbArticleEntity, Stri
     List<KbArticleEntity> findByStatusAndTenantIdOrderByUpdatedAtDesc(String status, String tenantId);
 
     long countByStatus(String status);
+
+    /** 工单结单沉淀去重:同一工单只生成一份草稿(重开/重结不重复建) */
+    boolean existsBySourceTicketId(String sourceTicketId);
 }
