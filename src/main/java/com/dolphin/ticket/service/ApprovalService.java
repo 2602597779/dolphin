@@ -7,6 +7,7 @@ import com.dolphin.ticket.repo.ApprovalDecisionRepository;
 import com.dolphin.ticket.action.ApprovalTokenService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,10 +49,13 @@ public class ApprovalService {
 
     private final ApprovalDecisionRepository repository;
     private final ApprovalTokenService approvalTokenService;
+    private final ApplicationEventPublisher events;
 
-    public ApprovalService(ApprovalDecisionRepository repository, ApprovalTokenService approvalTokenService) {
+    public ApprovalService(ApprovalDecisionRepository repository, ApprovalTokenService approvalTokenService,
+                           ApplicationEventPublisher events) {
         this.repository = repository;
         this.approvalTokenService = approvalTokenService;
+        this.events = events;
     }
 
     /** 记录某工单的人工审批决策(审批人/理由为空时以"未署名"兜底留痕),按工单号 upsert */
@@ -80,6 +84,8 @@ public class ApprovalService {
         entity.setReason(reason);
         entity.setToken(null); // 新决策覆盖旧决策:旧令牌随之作废
         repository.save(entity);
+        // 变更单与工单审批同口径:写操作自动建的变更随工单决策同步 APPROVED/REJECTED
+        events.publishEvent(new ApprovalDecisionRecordedEvent(ticketId, approved, who, reason));
         log.info("[approval] 决策留痕 ticketId={} approved={} approver={} role={} reason={}",
                 ticketId, approved, who, approverRole, reason);
     }

@@ -78,7 +78,7 @@ class TicketTimelineIntegrationTest {
 
         // 节点路径按发生顺序完整还原(approval 在 interruptBefore 恢复后进入一次)
         assertThat(bodyList(body, "nodePath")).containsExactly(
-                "triage", "diagnosis", "reply", "approval", "execute", "followup");
+                "triage", "diagnosis", "reply", "changePrepare", "approval", "execute", "followup");
 
         List<Map<String, Object>> events = bodyEventList(body, "events");
         assertThat(events).isNotEmpty();
@@ -110,7 +110,7 @@ class TicketTimelineIntegrationTest {
 
         List<String> nodePath = bodyList(body, "nodePath");
         assertThat(nodePath).containsExactly(
-                "triage", "diagnosis", "reply", "approval", "execute", "escalateHuman");
+                "triage", "diagnosis", "reply", "changePrepare", "approval", "execute", "escalateHuman");
 
         List<Map<String, Object>> decisions = bodyEventList(body, "decisions");
         assertThat(decisions).hasSize(1);

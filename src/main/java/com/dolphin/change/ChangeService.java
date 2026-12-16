@@ -39,6 +39,10 @@ public class ChangeService {
     private static final Set<String> RISKS = Set.of(
             ChangeRequestEntity.RISK_LOW, ChangeRequestEntity.RISK_MEDIUM,
             ChangeRequestEntity.RISK_HIGH);
+    /** 未终结状态:同工单同动作的重复准备复用这张单,避免重启/审批重复建单 */
+    private static final Set<String> ACTIVE_STATUSES = Set.of(
+            ChangeRequestEntity.STATUS_DRAFT, ChangeRequestEntity.STATUS_PENDING_APPROVAL,
+            ChangeRequestEntity.STATUS_APPROVED);
 
     private final ChangeRequestRepository changeRepository;
     private final ChangeApprovalRepository approvalRepository;
@@ -120,6 +124,120 @@ public class ChangeService {
         log.info("[change] 创建变更 id={} ticketId={} type={} risk={} by={}",
                 saved.getId(), ticketId, changeType, riskLevel, saved.getRequestedBy());
         return view(saved);
+    }
+
+    /**
+     * 工单执行链自动建单:需要审批的写操作在进入人工审批前落一张变更单。
+     *
+     * <p>幂等:同一工单+动作+目标已存在未终结变更时直接复用,不重复建单(重复 resume/重跑图)。
+     * 建单即 PENDING_APPROVAL——审批由工单审批链驱动,不允许绕过工单单独提交。
+     *
+     * @param riskLevel {@link com.dolphin.ticket.action.RiskLevel#name()} 或 LOW/MEDIUM/HIGH
+     * @return 变更单 id;参数缺失或建单失败返回 null(调用方 fail-soft,不阻断工单主流程)
+     */
+    @Transactional
+    public Long openForAction(String ticketId, String action, String displayName, String target,
+                              String riskLevel, String plan, String rollbackPlan) {
+        if (ticketId == null || ticketId.isBlank() || action == null || action.isBlank()) {
+            return null;
+        }
+        String targetKey = blankToEmpty(target);
+        var existing = changeRepository
+                .findFirstByTicketIdAndSourceActionAndSourceTargetAndStatusInOrderByIdDesc(
+                        ticketId, action, targetKey, ACTIVE_STATUSES);
+        if (existing.isPresent()) {
+            log.debug("[change] 复用活跃变更 ticketId={} action={} target={} changeId={}",
+                    ticketId, action, targetKey, existing.get().getId());
+            return existing.get().getId();
+        }
+
+        String risk = riskOf(riskLevel);
+        String changeType = ChangeRequestEntity.RISK_HIGH.equals(risk)
+                ? ChangeRequestEntity.TYPE_EMERGENCY : ChangeRequestEntity.TYPE_NORMAL;
+        String title = displayName == null || displayName.isBlank()
+                ? "工单动作变更: " + action : displayName;
+        Instant now = clock.instant();
+        ChangeRequestEntity entity = new ChangeRequestEntity(ticketId, title,
+                "工单执行链自动创建: action=" + action + " target=" + targetKey,
+                changeType, risk, targetKey, plan, rollbackPlan, "system", 1, null, now);
+        entity.setSourceAction(action);
+        entity.setSourceTarget(targetKey);
+        // 审批由工单审批链驱动:建单即待审批,不经过独立 submit
+        entity.setStatus(ChangeRequestEntity.STATUS_PENDING_APPROVAL);
+        ChangeRequestEntity saved = changeRepository.save(entity);
+        audit(ticketId, "change:open", "action=" + action + " target=" + targetKey
+                + " risk=" + risk + " changeId=" + saved.getId());
+        log.info("[change] 工单执行链建单 ticketId={} action={} target={} type={} risk={}",
+                ticketId, action, targetKey, changeType, risk);
+        return saved.getId();
+    }
+
+    /**
+     * 工单审批决策回写变更状态:批准 → APPROVED,驳回 → REJECTED。
+     *
+     * <p>只处理 PENDING_APPROVAL 的活跃变更,已决策/已终结的重复回调直接忽略(幂等)。
+     */
+    @Transactional
+    public void applyTicketDecision(String ticketId, boolean approved, String approver, String reason) {
+        if (ticketId == null || ticketId.isBlank()) {
+            return;
+        }
+        var found = changeRepository.findFirstByTicketIdAndStatusInOrderByIdDesc(ticketId, ACTIVE_STATUSES);
+        if (found.isEmpty()) {
+            return;
+        }
+        ChangeRequestEntity entity = found.get();
+        if (!ChangeRequestEntity.STATUS_PENDING_APPROVAL.equals(entity.getStatus())) {
+            log.debug("[change] 变更已越过待审批,忽略工单决策 ticketId={} status={}",
+                    ticketId, entity.getStatus());
+            return;
+        }
+        String who = approver == null || approver.isBlank() ? "system" : approver;
+        if (approvalRepository.findByChangeIdAndApprover(entity.getId(), who).isEmpty()) {
+            approvalRepository.save(new ChangeApprovalEntity(entity.getId(), who, null, approved,
+                    reason, clock.instant()));
+        }
+        entity.setStatus(approved ? ChangeRequestEntity.STATUS_APPROVED
+                : ChangeRequestEntity.STATUS_REJECTED);
+        entity.setUpdatedAt(clock.instant());
+        changeRepository.save(entity);
+        audit(ticketId, approved ? "change:approved-by-ticket" : "change:rejected-by-ticket",
+                "action=" + entity.getSourceAction() + " approver=" + who + " reason=" + reason);
+        log.info("[change] 工单审批回写 ticketId={} changeId={} approved={} approver={}",
+                ticketId, entity.getId(), approved, who);
+    }
+
+    /**
+     * 工单执行结果回写变更状态:SUCCESS/SKIPPED → SUCCEEDED,其余 → FAILED。
+     *
+     * <p>只处理 APPROVED 的活跃变更;无变更(免审批动作)或已终结时直接忽略(幂等)。
+     */
+    @Transactional
+    public void applyExecutionResult(String ticketId, boolean success, String result) {
+        if (ticketId == null || ticketId.isBlank()) {
+            return;
+        }
+        var found = changeRepository.findFirstByTicketIdAndStatusInOrderByIdDesc(ticketId, ACTIVE_STATUSES);
+        if (found.isEmpty()) {
+            return;
+        }
+        ChangeRequestEntity entity = found.get();
+        if (!ChangeRequestEntity.STATUS_APPROVED.equals(entity.getStatus())) {
+            log.debug("[change] 变更不在 APPROVED,忽略执行结果 ticketId={} status={}",
+                    ticketId, entity.getStatus());
+            return;
+        }
+        Instant now = clock.instant();
+        entity.setStatus(success ? ChangeRequestEntity.STATUS_SUCCEEDED
+                : ChangeRequestEntity.STATUS_FAILED);
+        entity.setExecutedAt(now);
+        entity.setResult(result);
+        entity.setUpdatedAt(now);
+        changeRepository.save(entity);
+        audit(ticketId, success ? "change:succeeded-by-ticket" : "change:failed-by-ticket",
+                "action=" + entity.getSourceAction() + " result=" + result);
+        log.info("[change] 工单执行回写 ticketId={} changeId={} status={}",
+                ticketId, entity.getId(), entity.getStatus());
     }
 
     @Transactional(readOnly = true)
@@ -327,6 +445,20 @@ public class ChangeService {
 
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static String blankToEmpty(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    /** 动作风险级别 → 变更风险档:READ_ONLY→LOW, WRITE→MEDIUM, FINANCIAL→HIGH */
+    private static String riskOf(String riskLevel) {
+        String raw = normalize(riskLevel, ChangeRequestEntity.RISK_MEDIUM);
+        return switch (raw) {
+            case "READ_ONLY", ChangeRequestEntity.RISK_LOW -> ChangeRequestEntity.RISK_LOW;
+            case "FINANCIAL", ChangeRequestEntity.RISK_HIGH -> ChangeRequestEntity.RISK_HIGH;
+            default -> ChangeRequestEntity.RISK_MEDIUM;
+        };
     }
 
     private static String actorOf(Principal principal) {

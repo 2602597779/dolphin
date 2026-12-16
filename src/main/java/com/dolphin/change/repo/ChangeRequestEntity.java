@@ -48,6 +48,14 @@ public class ChangeRequestEntity {
     @Column(name = "ticket_id", length = 64)
     private String ticketId;
 
+    /** 来源动作(工单执行链自动建单;null=人工独立创建) */
+    @Column(name = "source_action", length = 64)
+    private String sourceAction;
+
+    /** 来源动作目标(实例 ID/订单号/安全组 ID) */
+    @Column(name = "source_target", length = 256)
+    private String sourceTarget;
+
     @Column(name = "title", nullable = false, length = 256)
     private String title;
 
@@ -135,6 +143,14 @@ public class ChangeRequestEntity {
         return ticketId;
     }
 
+    public String getSourceAction() {
+        return sourceAction;
+    }
+
+    public String getSourceTarget() {
+        return sourceTarget;
+    }
+
     public String getTitle() {
         return title;
     }
@@ -205,6 +221,14 @@ public class ChangeRequestEntity {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public void setSourceAction(String sourceAction) {
+        this.sourceAction = sourceAction;
+    }
+
+    public void setSourceTarget(String sourceTarget) {
+        this.sourceTarget = sourceTarget;
     }
 
     public void setStatus(String status) {

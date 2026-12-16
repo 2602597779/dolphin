@@ -11,6 +11,7 @@ import com.dolphin.ticket.agent.TriageAgent;
 import com.dolphin.ticket.action.ActionExecutor;
 import com.dolphin.ticket.action.ActionProposal;
 import com.dolphin.ticket.action.ActionRegistry;
+import com.dolphin.ticket.action.ChangeRecorder;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.knowledge.KnowledgeArticleService;
 import com.dolphin.ticket.rag.GroundednessChecker;
@@ -64,6 +65,7 @@ public class TicketGraphConfig {
     public static final String NODE_DIAGNOSIS = "diagnosis";
     public static final String NODE_KB_ANSWER = "kbAnswer";
     public static final String NODE_REPLY = "reply";
+    public static final String NODE_CHANGE_PREPARE = "changePrepare";
     public static final String NODE_APPROVAL = "approval";
     public static final String NODE_EXECUTE = "execute";
     public static final String NODE_FOLLOWUP = "followup";
@@ -80,6 +82,7 @@ public class TicketGraphConfig {
                                        ApprovalService approvalService,
                                        ActionRegistry actionRegistry,
                                        ActionExecutor actionExecutor,
+                                       ChangeRecorder changeRecorder,
                                        KnowledgeArticleService knowledgeArticleService,
                                        com.dolphin.ticket.service.HumanTicketPool humanTicketPool,
                                        AuditLogger auditLogger) throws GraphStateException {
@@ -164,6 +167,31 @@ public class TicketGraphConfig {
             return Map.of(TicketState.REPLY_DRAFT, draft == null ? "" : draft);
         })));
 
+        // ---- 变更准备:需审批写操作在进入人工审批前落变更单(执行→验证→回滚链路完整) ----
+        graph.addNode(NODE_CHANGE_PREPARE, node_async(traced(NODE_CHANGE_PREPARE, auditLogger,
+                approvalService, state -> {
+            String ticketId = TicketState.str(state, TicketState.TICKET_ID, "");
+            ActionProposal proposal = ActionProposal.parse(
+                    TicketState.str(state, TicketState.PENDING_ACTION, ""));
+            if (proposal != null) {
+                actionRegistry.get(proposal.action()).ifPresent(desc -> {
+                    try {
+                        changeRecorder.prepareForAction(ticketId, desc.name(), desc.displayName(),
+                                proposal.target(), desc.risk().name(),
+                                "由工单 " + ticketId + " 触发:" + desc.displayName()
+                                        + " target=" + proposal.target(),
+                                "执行未通过时按原配置/原状态回退,并转人工跟进");
+                    } catch (Exception e) {
+                        // 变更单建单失败不阻断工单审批:执行门禁仍由审批令牌兜底
+                        auditLogger.log(ticketId, "change:open-failed", e.toString());
+                        log.warn("[graph] 变更单建单失败 ticketId={} action={}: {}",
+                                ticketId, proposal.action(), e.getMessage());
+                    }
+                });
+            }
+            return Map.of();
+        })));
+
         // ---- 人工审批:interruptBefore 在此节点前中断;恢复后从 ApprovalService 读决策 ----
         graph.addNode(NODE_APPROVAL, node_async(traced(NODE_APPROVAL, auditLogger, approvalService, state -> {
             String ticketId = TicketState.str(state, TicketState.TICKET_ID, "");
@@ -190,6 +218,17 @@ public class TicketGraphConfig {
             ActionExecutor.Result execResult = proposal == null
                     ? null
                     : actionExecutor.execute(ticketId, proposal, approvalToken);
+            if (execResult != null) {
+                // 变更单随执行结果收口:SUCCESS/SKIPPED→SUCCEEDED,其余→FAILED(无变更单时 no-op)
+                boolean success = execResult.status() == ActionExecutor.Status.SUCCESS
+                        || execResult.status() == ActionExecutor.Status.SKIPPED;
+                try {
+                    changeRecorder.recordExecutionResult(ticketId, success, execResult.message());
+                } catch (Exception e) {
+                    auditLogger.log(ticketId, "change:result-sync-failed", e.toString());
+                    log.warn("[graph] 变更执行结果回写失败 ticketId={}: {}", ticketId, e.getMessage());
+                }
+            }
             return Map.of(
                     TicketState.EXECUTE_RESULT,
                     execResult == null ? "无待执行动作,未执行任何写操作" : execResult.message(),
@@ -287,10 +326,12 @@ public class TicketGraphConfig {
                             .orElse("needApproval");
                 }),
                 Map.of(
-                        "needApproval", NODE_APPROVAL,
+                        "needApproval", NODE_CHANGE_PREPARE,
                         "autoExecute", NODE_EXECUTE,
                         "noAction", NODE_FOLLOWUP,
                         "invalid", NODE_ESCALATE));
+        // 需审批写操作先落变更单,再进入人工审批中断
+        graph.addEdge(NODE_CHANGE_PREPARE, NODE_APPROVAL);
         graph.addEdge(NODE_APPROVAL, NODE_EXECUTE);
         // 执行后按验证终态分流:验证失败/被拒 → 转人工跟进;成功/幂等跳过 → 正常结单
         graph.addConditionalEdges(NODE_EXECUTE,
@@ -367,6 +408,8 @@ public class TicketGraphConfig {
             case NODE_DIAGNOSIS, NODE_KB_ANSWER -> "type=" + classificationValue(state, "type")
                     + " product=" + classificationValue(state, "product");
             case NODE_REPLY -> "proposal=" + (proposal == null ? "无" : proposal.action());
+            case NODE_CHANGE_PREPARE -> "action=" + (proposal == null ? "无" : proposal.action())
+                    + " target=" + (proposal == null ? "" : proposal.target());
             case NODE_APPROVAL -> "decision=" + (approvalService.hasDecision(ticketId) ? "已记录" : "未记录");
             case NODE_EXECUTE -> "action=" + (proposal == null ? "无" : proposal.action());
             case NODE_FOLLOWUP -> "executeStatus=" + TicketState.str(state, TicketState.EXECUTE_STATUS, "无");
@@ -386,6 +429,7 @@ public class TicketGraphConfig {
                     + " reportChars=" + lengthOf(out, TicketState.DIAGNOSIS_REPORT);
             case NODE_KB_ANSWER -> "answerChars=" + lengthOf(out, TicketState.REPLY_DRAFT);
             case NODE_REPLY -> "draftChars=" + lengthOf(out, TicketState.REPLY_DRAFT);
+            case NODE_CHANGE_PREPARE -> "changePrepared";
             case NODE_APPROVAL -> "approved=" + strOf(out, TicketState.APPROVED);
             case NODE_EXECUTE -> "executeStatus=" + strOf(out, TicketState.EXECUTE_STATUS);
             case NODE_FOLLOWUP -> "finalStatus=" + strOf(out, TicketState.FINAL_STATUS)
