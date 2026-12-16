@@ -39,6 +39,8 @@ public enum Permission {
     CHANGE_APPROVE,
     /** 维护 SLA 策略(时限/暂停开关) */
     SLA_MANAGE,
+    /** 客户通知运维(outbox 回查/重放/消费) */
+    NOTIFICATION_MANAGE,
     /** 用户/角色管理(预留) */
     USER_MANAGE
 }

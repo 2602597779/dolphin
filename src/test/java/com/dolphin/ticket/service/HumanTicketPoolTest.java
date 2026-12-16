@@ -43,7 +43,8 @@ class HumanTicketPoolTest {
 
     private HumanTicketPool pool() {
         return new HumanTicketPool(repository, auditLogger, ticketService, conversationService,
-                mock(TicketRouter.class), qualityReviewService, knowledgeArticleService);
+                mock(TicketRouter.class), qualityReviewService, knowledgeArticleService,
+                mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     @Test

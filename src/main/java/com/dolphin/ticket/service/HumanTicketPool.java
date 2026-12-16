@@ -7,6 +7,7 @@ import com.dolphin.ticket.knowledge.KnowledgeArticleService;
 import com.dolphin.ticket.repo.HumanTaskEntity;
 import com.dolphin.ticket.repo.HumanTaskRepository;
 import com.dolphin.ticket.routing.TicketRouter;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -40,11 +41,13 @@ public class HumanTicketPool {
     private final TicketRouter ticketRouter;
     private final QualityReviewService qualityReviewService;
     private final KnowledgeArticleService knowledgeArticleService;
+    private final ApplicationEventPublisher events;
 
     public HumanTicketPool(HumanTaskRepository repository, AuditLogger auditLogger, TicketService ticketService,
                            ConversationService conversationService, TicketRouter ticketRouter,
                            QualityReviewService qualityReviewService,
-                           KnowledgeArticleService knowledgeArticleService) {
+                           KnowledgeArticleService knowledgeArticleService,
+                           ApplicationEventPublisher events) {
         this.repository = repository;
         this.auditLogger = auditLogger;
         this.ticketService = ticketService;
@@ -52,6 +55,7 @@ public class HumanTicketPool {
         this.ticketRouter = ticketRouter;
         this.qualityReviewService = qualityReviewService;
         this.knowledgeArticleService = knowledgeArticleService;
+        this.events = events;
     }
 
     /** 转人工落队列(同工单重复落队以最新一次为准:整行覆盖,状态回到 WAITING) */
@@ -167,6 +171,11 @@ public class HumanTicketPool {
                                 "完结 note=" + (note == null ? "" : note), principal);
                     }
                     afterHumanClosed(ticketId, finalReply);
+                    // 人工结单同样触发客户结果通知(outbox 与状态同事务,外发提交后执行)
+                    String tenantId = ticketService.get(ticketId)
+                            .map(TicketService.Ticket::customerId).orElse(null);
+                    events.publishEvent(new TicketOutcomeEvent(
+                            ticketId, tenantId, TicketService.STATUS_CLOSED, finalReply));
                     return toDto(e);
                 });
     }

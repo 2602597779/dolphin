@@ -151,7 +151,7 @@ flowchart LR
 | 可观测 | Micrometer + `/actuator/prometheus`；业务指标定时快照 8 个 Gauge | 采集端需自行部署 |
 | 审计 | 结构化审计 + actor/actor_type + PII 脱敏 | 到期清理，不做 WORM |
 | 限流 | 凭证固定窗口 + 租户日配额；local/Redis 计数 | Redis 未 live 验证 |
-| 通知 | direct / 进程内 MQ / RocketMQ | 进程内实现重启丢未消费 |
+| 通知 | direct / 进程内 MQ / RocketMQ；客户结果 webhook outbox | 进程内实现重启丢未消费；客户 webhook 未 live 验证 |
 | LLM 保护 | 全局并发信号量 + 重试退避 | 额度依赖下游 |
 | 韧性 | 出站熔断、队列有界、拒绝即转人工 | 无跨机房容灾 |
 
@@ -179,6 +179,23 @@ stateDiagram-v2
 - 发起人不能审批自己的变更（ADMIN 除外），避免自审自批。
 - 可见性：关联工单的变更沿用工单的客户租户/运营 team 范围；独立变更仅运营可见。
 - 边界：执行/验证为确定性状态推进，真实云操作仍由编排层调用既有 `ActionExecutor`/`CloudApi`；本模块不直接发起外部写操作。
+
+### 8.1 工单执行链联动（V18）
+
+```mermaid
+flowchart LR
+    REPLY[reply] -->|需审批动作| PREP[changePrepare<br/>openForAction]
+    PREP --> APPROVAL[approval 中断]
+    APPROVAL -->|批准/驳回| SYNC1[ChangeService.applyTicketDecision<br/>APPROVED/REJECTED]
+    APPROVAL --> EXEC[execute]
+    EXEC -->|SUCCESS/SKIPPED| SYNC2[applyExecutionResult<br/>SUCCEEDED]
+    EXEC -->|其余| SYNC3[applyExecutionResult<br/>FAILED]
+```
+
+- 图只依赖 ticket 侧接口 `ChangeRecorder`，实现 `ActionChangeRecorder` 在 change 包，避免 ticket↔change 模块成环。
+- 审批联动走领域事件 `ApprovalDecisionRecordedEvent`（change 包监听），执行结果由 execute 节点直接回报。
+- 幂等：同一 `ticket_id + source_action + source_target` 的未终结变更复用；终态后允许重新建单。
+- 免审批动作/无动作工单不建变更；建单失败只留痕，不阻断工单审批（执行门禁仍由一次性令牌兜底）。
 
 ## 9. 自动派单（技能路由）
 
@@ -251,7 +268,24 @@ flowchart LR
 - 当前只记录指标/审计，不改写回答；自动降级或转人工需结合产品口径另行评审。
 - 边界：词面代理，不等于语义蕴含；LLM-as-judge 未接入。
 
-## 13. 配置切换（默认单机，接口留口）
+## 13. 客户结果通知（V19）
+
+```mermaid
+flowchart LR
+    OUT[TicketOutcomeEvent<br/>CLOSED/ESCALATED] --> LISTENER[capability 监听器]
+    LISTENER --> OUTBOX[(customer_notification_outbox<br/>PENDING)]
+    OUTBOX -->|提交后立即| SEND[CustomerNotifier<br/>WEBHOOK]
+    OUTBOX -->|定时到期| JOB[CustomerNotificationOutboxJob]
+    JOB --> SEND
+    SEND -->|失败| RETRY[PENDING + 退避]
+    RETRY -->|达上限| DEAD[DEAD → 运维重放]
+```
+
+- 事务内只落 outbox；外发失败不回滚结单。`PENDING → PROCESSING` 用条件更新抢占，多实例安全。
+- 联系方式在 `customer_contact` 按租户配置；无联系方式只记日志，不影响工单。
+- 事件只带 `ticketId/tenantId/status/message`，ticket 与 notify 模块互不依赖，监听器放在 capability 层。
+
+## 14. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

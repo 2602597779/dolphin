@@ -77,7 +77,8 @@ class SlaMonitorTest {
                 new TicketService(ticketRepository, new LocalTicketIdGenerator()),
                 mock(ConversationService.class), mock(com.dolphin.ticket.routing.TicketRouter.class),
                 mock(com.dolphin.ticket.service.QualityReviewService.class),
-                mock(com.dolphin.ticket.knowledge.KnowledgeArticleService.class));
+                mock(com.dolphin.ticket.knowledge.KnowledgeArticleService.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
         // 秒级时限,固定时钟推进判定,无需真实等待
         properties = new SlaProperties();
         properties.setResponse(Map.of("P1", Duration.ofSeconds(30), "P2", Duration.ofMinutes(30),

@@ -66,5 +66,14 @@ public class TicketRoundService {
                 events.publishEvent(new ApprovalPendingEvent(ticketId));
             }
         }
+        // 结单/转人工 → 客户结果通知(outbox 与状态同事务,外发由消费方在提交后触发)
+        ticketService.get(ticketId).ifPresent(ticket -> {
+            String effectiveStatus = status != null && !status.isBlank() ? status : ticket.status();
+            if (TicketService.STATUS_CLOSED.equals(effectiveStatus)
+                    || TicketService.STATUS_ESCALATED.equals(effectiveStatus)) {
+                events.publishEvent(new TicketOutcomeEvent(
+                        ticketId, ticket.customerId(), effectiveStatus, agentReply));
+            }
+        });
     }
 }

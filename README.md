@@ -884,6 +884,8 @@ DOLPHIN_KNOWLEDGE_RERANK_MIN_SCORE=0.1
 
 结单时在独立线程池异步触发 `QualityAgent` 审查终稿（`VERDICT:PASS/REJECT` 契约行）：REJECT → 工单重开 `ESCALATED` 交人工复核并审计留痕；契约行缺失/多行视为输出不可信，只留痕不重开（质检解析故障不惩罚正常结单）。审计可见 `quality-review` 事件。
 
+人工完结与 AI 结单同口径：`HumanTicketPool.resolve` 同样调度异步质检并沉淀知识草稿（按 `source_ticket_id` 去重，重开/重结不重复建）；质检驳回经领域事件重新放回人工池（`HumanTicketPool.add(ticketId, "质检驳回", opinion)`）。
+
 ### 人工工单池
 
 `escalateHuman` 节点（执行验证失败 / 建议不可信 / 高危超范围）不再返回占位文案，而是落队 `HumanTicketPool` 并在回复中给出升级原因：
@@ -1230,6 +1232,17 @@ bash demo/walkthrough.sh        # 可选 BASE_URL / API_KEY / IM_TOKEN / IM_AES_
 - 状态机拒绝跳步：未审批不可执行、未执行不可验证、终态不可重复推进。
 - 关联工单的变更受工单租户/team 数据范围约束；独立计划变更仅运营可见。
 - 执行/验证结果由调用方传入（编排层/演示），本模块不直接调用真实云 API。
+
+**工单执行链接入（V18）**：需人工审批的写操作在 `changePrepare` 节点自动建变更单（`source_action/source_target` 记录来源，同一工单+动作+目标复用未终结变更），随后才进入 `approval` 中断。工单审批决策经领域事件回写变更 `APPROVED/REJECTED`；执行结果回写 `SUCCEEDED/FAILED`（`ActionExecutor.SUCCESS/SKIPPED` 视为成功）。免审批动作与无动作工单不产生变更单。接口层的独立变更管理流程保持不变。
+
+## 客户结果通知（V19）
+
+结单/转人工时按客户联系方式外发结果，采用**事务性 outbox**：业务事务内只写 `customer_notification_outbox`（PENDING），提交后尽力发送一次；失败按指数退避（5s→300s）重试，达到 `dolphin.customer.notify.max-attempts`（默认 5）转 `DEAD`，由运维入口重放。
+
+- 联系方式：`customer_contact`（`tenant_id + channel + address`，当前 `WEBHOOK`）；无联系方式时跳过并记日志，不阻断工单。
+- 触发：自动结单、人工完结（CLOSED）、转人工（ESCALATED）；事件只携带工单号/租户/结论，避免 ticket 与 notify 模块互相依赖。
+- 运维接口（需 `NOTIFICATION_MANAGE`）：`GET /api/admin/customer-notifications?status=DEAD`、`GET /api/admin/customer-notifications/tickets/{ticketId}`、`POST /api/admin/customer-notifications/{id}/retry`、`POST /api/admin/customer-notifications/drain`。
+- 指标：`dolphin.customer.notify.pending`（Gauge）、`dolphin.customer.notify.sent/failed{event}`（Counter）。多实例下用条件更新抢占 `PROCESSING`，同一行只被一个实例发送。
 
 ## 自动派单 / 技能路由
 
