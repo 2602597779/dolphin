@@ -70,7 +70,8 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
                 || uri.startsWith("/api/metrics")
                 || uri.startsWith("/api/knowledge")
                 || uri.startsWith("/api/changes")
-                || uri.startsWith("/api/sla"));
+                || uri.startsWith("/api/sla")
+                || uri.startsWith("/api/admin"));
     }
 
     @Override

@@ -285,7 +285,28 @@ flowchart LR
 - 联系方式在 `customer_contact` 按租户配置；无联系方式只记日志，不影响工单。
 - 事件只带 `ticketId/tenantId/status/message`，ticket 与 notify 模块互不依赖，监听器放在 capability 层。
 
-## 14. 配置切换（默认单机，接口留口）
+## 14. Agent 轨迹与评测（V20）
+
+```mermaid
+flowchart LR
+    AGENT[DiagnosisAgent] --> CTX[AgentRunContext]
+    CTX --> REC[AgentTraceRecorder]
+    AGENT --> TOOL[TracedToolCallback]
+    TOOL --> CTX
+    LLM[LlmUsageRecorder] -->|usage listener| CTX
+    REC --> RUN[(agent_run)]
+    REC --> STEP[(agent_step)]
+    RUN --> API[AgentTraceController]
+    STEP --> API
+```
+
+- run/step 两级：run 记任务结果/成本/耗时，step 记 `PLAN/TOOL/OBSERVE/REPLAN/SYNTHESIZE/REVIEW`。
+- 工具埋点通过 Spring AI `ToolCallback` 装饰器完成，不改工具实现；无上下文时零开销。
+- 摘要脱敏 + 截断 + SHA-256；完整输入不落库；recorder 用 `REQUIRES_NEW` 行级事务，失败 fail-soft。
+- 查询按工单数据范围鉴权；运营全局查询需 `METRICS_READ`。
+- 评测用 scripted tool calls 做轨迹断言（必调工具/最大步数/禁用工具/异常），后续 B/C/D 复用。
+
+## 15. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

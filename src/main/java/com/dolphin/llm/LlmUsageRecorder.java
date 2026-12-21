@@ -51,6 +51,8 @@ public class LlmUsageRecorder {
         if (cost > 0) {
             counter("dolphin.llm.cost", null, resolvedModel, resolvedAction).increment(cost);
         }
+        // 若当前线程有 Agent 轨迹上下文,把用量归因到该 run/step
+        LlmUsageContext.notifyUsage(prompt, completion, cost);
         log.debug("[llm-usage] model={} action={} prompt={} completion={} cost={}",
                 resolvedModel, resolvedAction, prompt, completion, cost);
     }

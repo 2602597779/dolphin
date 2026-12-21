@@ -117,10 +117,11 @@ public class TicketGraphConfig {
         graph.addNode(NODE_DIAGNOSIS, node_async(traced(NODE_DIAGNOSIS, auditLogger, approvalService, state -> {
             String raw = TicketState.str(state, TicketState.RAW_MESSAGE, "");
             Map<String, Object> classification = TicketState.map(state, TicketState.CLASSIFICATION);
-            List<String> similar = ticketRetriever.retrieve(retrievalQuery(state, raw), 3,
-                    tenantOf(ticketService, state));
+            String tenantId = tenantOf(ticketService, state);
+            List<String> similar = ticketRetriever.retrieve(retrievalQuery(state, raw), 3, tenantId);
             DiagnosisAgent.DiagnosisOutcome outcome =
-                    diagnosisAgent.diagnose(raw, classification, String.join("\n", similar),
+                    diagnosisAgent.diagnose(TicketState.str(state, TicketState.TICKET_ID, ""), tenantId,
+                            raw, classification, String.join("\n", similar),
                             TicketState.str(state, TicketState.CONVERSATION_HISTORY, ""));
             Map<String, Object> out = new HashMap<>();
             out.put(TicketState.DIAGNOSIS_REPORT, outcome.report());

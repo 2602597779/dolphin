@@ -1211,6 +1211,28 @@ bash demo/walkthrough.sh        # 可选 BASE_URL / API_KEY / IM_TOKEN / IM_AES_
 11. IM 审批回调：`ApprovalCallbackController` → `ImCallbackAdapter`/`DingTalkCallbackAdapter`（验签+翻译）→ `ImCallbackDedupService`（幂等）→ `ApprovalService` + `TicketGraphRunner#enqueueApprovalResume`（`com/dolphin/im/`）
 12. 多实例留口与 D5 持久化：`ClusterConfig`（装配）→ `SessionStore`/`LocalSessionStore`/`JdbcSessionStore`、`TicketTaskQueue`/`LocalTicketTaskQueue`/`JdbcTicketTaskQueue`、`TicketIdGenerator` 双实现（`com/dolphin/cluster/`、`com/dolphin/router/`）
 
+## Agent 轨迹与评测（V20）
+
+Agent 的每次任务落一条 `agent_run`，每个决策步骤落 `agent_step`，用于回放、评测与成本归因。
+
+- **run/step**：`agent_run` 记录 agent、工单/租户、状态、停止原因、步数、工具调用数、token/成本、耗时；`agent_step` 记录 `PLAN/TOOL/OBSERVE/REPLAN/SYNTHESIZE/REVIEW`、工具名、脱敏摘要、SHA-256 摘要、耗时与异常。
+- **工具埋点**：诊断 Agent 的 `ResourceTools/DiagnosisTools` 经 `TracedToolCallback` 装饰，Spring AI 每次工具调用自动写入 step；无轨迹上下文时行为不变。
+- **成本归因**：`LlmUsageContext` 增加线程级 usage 监听，`AgentRunContext` 注册后把每次模型调用的 token/成本累加到 run 与最近一步。
+- **安全**：摘要统一走 `PiiMasker` 并按 `dolphin.agent.trace.max-summary-chars` 截断；完整输入不落库；轨迹落库失败只告警，不影响 Agent 主流程。
+- **查询**：`GET /api/tickets/{id}/agent-trace`（租户/team 范围与工单一致）、`GET /api/admin/agent-runs?status=`、`GET /api/admin/agent-runs/{runId}`（需 `METRICS_READ`）。
+- **指标**：`dolphin.agent.runs{status}`、`steps{phase}`、`tokens{direction}`、`cost`、`trace.persist.failures{phase}`。
+- **评测**：`AgentTrajectoryEvalTest` 用 scripted tool calls 断言必调工具、最大步数、禁用工具与异常收敛；当前覆盖诊断链路的基线。
+
+```yaml
+dolphin:
+  agent:
+    trace:
+      enabled: true
+      max-summary-chars: 2048
+```
+
+边界：当前工具级埋点只覆盖诊断链路；分诊/回复/质检仅记录 run 级；轨迹保留期清理与规划/多 Agent 轨迹在后续批次。
+
 ## 变更管理（V17）
 
 把工单里的写操作沉淀为独立的变更单：`DRAFT → PENDING_APPROVAL → APPROVED/REJECTED → SUCCEEDED/FAILED → ROLLED_BACK/CANCELLED`。用于重启、放行端口、退款等影响面大的动作，避免只有「工单已审批」一层保护。

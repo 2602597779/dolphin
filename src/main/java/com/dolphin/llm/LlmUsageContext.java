@@ -9,6 +9,11 @@ package com.dolphin.llm;
 public final class LlmUsageContext {
 
     private static final ThreadLocal<String> ACTION = new ThreadLocal<>();
+    private static final ThreadLocal<java.util.function.Consumer<Usage>> USAGE_LISTENER = new ThreadLocal<>();
+
+    /** 单次模型调用的用量(成本为按价格表估算值) */
+    public record Usage(int promptTokens, int completionTokens, double cost) {
+    }
 
     private LlmUsageContext() {
     }
@@ -33,5 +38,34 @@ public final class LlmUsageContext {
     public static String currentAction() {
         String action = ACTION.get();
         return action == null || action.isBlank() ? "unknown" : action;
+    }
+
+    /** 注册线程级 usage 监听(Agent 轨迹归因用),返回旧值供恢复 */
+    public static java.util.function.Consumer<Usage> setUsageListener(
+            java.util.function.Consumer<Usage> listener) {
+        java.util.function.Consumer<Usage> previous = USAGE_LISTENER.get();
+        if (listener == null) {
+            USAGE_LISTENER.remove();
+        } else {
+            USAGE_LISTENER.set(listener);
+        }
+        return previous;
+    }
+
+    /** 恢复上一个 usage 监听;null 表示清除 */
+    public static void restoreUsageListener(java.util.function.Consumer<Usage> previous) {
+        if (previous == null) {
+            USAGE_LISTENER.remove();
+        } else {
+            USAGE_LISTENER.set(previous);
+        }
+    }
+
+    /** 通知当前线程的 usage 监听;无监听时为空操作 */
+    public static void notifyUsage(int promptTokens, int completionTokens, double cost) {
+        java.util.function.Consumer<Usage> listener = USAGE_LISTENER.get();
+        if (listener != null) {
+            listener.accept(new Usage(promptTokens, completionTokens, cost));
+        }
     }
 }

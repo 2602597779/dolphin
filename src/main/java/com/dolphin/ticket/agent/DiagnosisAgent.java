@@ -3,6 +3,9 @@ package com.dolphin.ticket.agent;
 import com.dolphin.llm.LlmGuard;
 import com.dolphin.ticket.action.ActionProposal;
 import com.dolphin.ticket.action.ActionRegistry;
+import com.dolphin.ticket.observability.AgentRunContext;
+import com.dolphin.ticket.observability.AgentTraceRecorder;
+import com.dolphin.ticket.observability.TracedToolCallback;
 import com.dolphin.ticket.tool.DiagnosisTools;
 import com.dolphin.ticket.tool.ResourceTools;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,8 +13,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.support.ToolCallbacks;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -55,6 +61,7 @@ public class DiagnosisAgent {
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
     private final LlmGuard llmGuard;
+    private final AgentTraceRecorder traceRecorder;
 
     public DiagnosisAgent(ChatClient.Builder chatClientBuilder,
                           ResourceTools resourceTools,
@@ -62,17 +69,22 @@ public class DiagnosisAgent {
                           ActionRegistry actionRegistry,
                           ObjectMapper objectMapper,
                           LlmGuard llmGuard,
-                          PromptLoader promptLoader) {
+                          PromptLoader promptLoader,
+                          AgentTraceRecorder traceRecorder) {
         this.objectMapper = objectMapper;
         this.llmGuard = llmGuard;
+        this.traceRecorder = traceRecorder;
         // 白名单动作目录注入系统提示词:注册表是"模型能建议什么"的唯一事实来源
         String whitelist = actionRegistry.descriptors().stream()
                 .map(d -> "- " + d.name() + ":" + d.displayName())
                 .collect(Collectors.joining("\n"));
+        ToolCallback[] tracedTools = Arrays.stream(ToolCallbacks.from(resourceTools, diagnosisTools))
+                .map(TracedToolCallback::new)
+                .toArray(ToolCallback[]::new);
         this.chatClient = chatClientBuilder
                 .defaultSystem(promptLoader.load("diagnosis.st")
                         + "\n可建议的白名单动作(action 只能取以下动作名之一):\n" + whitelist)
-                .defaultTools(resourceTools, diagnosisTools)
+                .defaultToolCallbacks(tracedTools)
                 .build();
     }
 
@@ -87,6 +99,13 @@ public class DiagnosisAgent {
      */
     public DiagnosisOutcome diagnose(String rawMessage, Map<String, Object> classification,
                                      String similarTickets, String history) {
+        return diagnose(null, null, rawMessage, classification, similarTickets, history);
+    }
+
+    /** 带轨迹上下文的诊断入口:ticketId/tenantId 用于轨迹归属(告警链路可传 null) */
+    public DiagnosisOutcome diagnose(String ticketId, String tenantId, String rawMessage,
+                                     Map<String, Object> classification, String similarTickets,
+                                     String history) {
         String user = "工单原文:" + rawMessage
                 + "\n分诊结果:产品=" + classification.getOrDefault("product", "未知")
                 + ",紧急度=" + classification.getOrDefault("urgency", "低")
@@ -94,15 +113,26 @@ public class DiagnosisAgent {
                         ? ""
                         : "\n对话历史(客户此前沟通,本轮诉求以此为基础重新评估):\n" + history)
                 + "\n已检索到的相似工单:\n" + (similarTickets == null || similarTickets.isBlank() ? "无" : similarTickets);
-        // TODO: 多轮 ReAct 上限控制与工具调用审计聚合
-        String content;
-        try {
-            content = llmGuard.call(() -> chatClient.prompt().user(user).call().content(), "diagnosis");
-        } catch (Exception e) {
-            log.warn("诊断 Agent 调用失败,本单判定为建议不可信(转人工): {}", e.getMessage());
-            return new DiagnosisOutcome("", null, true);
+        try (AgentRunContext run = AgentRunContext.start(traceRecorder, "diagnosis",
+                ticketId, tenantId, "定位故障并给出可执行动作建议", "LEGACY")) {
+            run.step("PLAN", user, "单轮诊断:模型可自主调用只读工具", "OK");
+            String content;
+            try {
+                content = llmGuard.call(() -> chatClient.prompt().user(user).call().content(), "diagnosis");
+            } catch (Exception e) {
+                run.finish(AgentRunContext.STATUS_FAILED, "model-error", null);
+                log.warn("诊断 Agent 调用失败,本单判定为建议不可信(转人工): {}", e.getMessage());
+                return new DiagnosisOutcome("", null, true);
+            }
+            DiagnosisOutcome outcome = toOutcome(content, objectMapper);
+            run.step("SYNTHESIZE", content, outcome.report(),
+                    outcome.proposalInvalid() ? "INVALID" : "OK");
+            run.finish(outcome.proposalInvalid() ? AgentRunContext.STATUS_ESCALATED
+                            : AgentRunContext.STATUS_SUCCESS,
+                    outcome.proposalInvalid() ? "proposal-invalid" : "completed",
+                    outcome.proposal() == null ? null : outcome.proposal().confidence());
+            return outcome;
         }
-        return toOutcome(content, objectMapper);
     }
 
     /**
