@@ -1,5 +1,6 @@
 package com.dolphin.ticket.agent;
 
+import com.dolphin.ticket.memory.IncidentMemoryTools;
 import com.dolphin.ticket.tool.DiagnosisTools;
 import com.dolphin.ticket.tool.ResourceTools;
 import com.dolphin.ticket.tool.TopologyTools;
@@ -19,7 +20,9 @@ class PlanningToolboxTest {
     private final ResourceTools resourceTools = mock(ResourceTools.class);
     private final DiagnosisTools diagnosisTools = mock(DiagnosisTools.class);
     private final TopologyTools topologyTools = mock(TopologyTools.class);
-    private final PlanningToolbox toolbox = new PlanningToolbox(resourceTools, diagnosisTools, topologyTools);
+    private final IncidentMemoryTools incidentMemoryTools = mock(IncidentMemoryTools.class);
+    private final PlanningToolbox toolbox = new PlanningToolbox(resourceTools, diagnosisTools,
+            topologyTools, incidentMemoryTools);
 
     @Test
     void dispatchesResourceAndDiagnosisTools() {
@@ -46,6 +49,15 @@ class PlanningToolboxTest {
         assertThat(toolbox.execute("getServiceTopology", Map.of("serviceId", "i-1"))).isEqualTo("topology");
         assertThat(toolbox.execute("getRecentChanges", Map.of("serviceId", "i-1"))).isEqualTo("changes");
         verify(topologyTools).getRecentChanges("i-1", 24);
+    }
+
+    @Test
+    void dispatchesIncidentMemoryTool() {
+        when(incidentMemoryTools.searchSimilarIncidents("OOM")).thenReturn("历史情景");
+
+        assertThat(toolbox.execute("searchSimilarIncidents", Map.of("query", "OOM")))
+                .isEqualTo("历史情景");
+        assertThat(toolbox.supports("searchSimilarIncidents")).isTrue();
     }
 
     @Test

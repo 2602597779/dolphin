@@ -126,20 +126,23 @@ public class TicketGraphConfig {
             String ticketId = TicketState.str(state, TicketState.TICKET_ID, "");
             String history = TicketState.str(state, TicketState.CONVERSATION_HISTORY, "");
             String similarText = String.join("\n", similar);
-            DiagnosisAgent.DiagnosisOutcome outcome;
-            if (multiAgentProperties.isEnabled()) {
-                outcome = multiAgentCoordinator.diagnose(
-                        planningProperties.isEnabled()
-                                ? planningDiagnosisAgent::diagnose
-                                : diagnosisAgent::diagnose,
-                        ticketId, tenantId, raw, classification, similarText, history);
-            } else if (planningProperties.isEnabled()) {
-                outcome = planningDiagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
-                        similarText, history);
-            } else {
-                outcome = diagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
-                        similarText, history);
-            }
+            // 情景记忆工具按线程作用域租户查询,模型参数里不暴露 tenantId
+            DiagnosisAgent.DiagnosisOutcome outcome =
+                    com.dolphin.ticket.memory.IncidentTenantContext.call(tenantId, () -> {
+                        if (multiAgentProperties.isEnabled()) {
+                            return multiAgentCoordinator.diagnose(
+                                    planningProperties.isEnabled()
+                                            ? planningDiagnosisAgent::diagnose
+                                            : diagnosisAgent::diagnose,
+                                    ticketId, tenantId, raw, classification, similarText, history);
+                        }
+                        if (planningProperties.isEnabled()) {
+                            return planningDiagnosisAgent.diagnose(ticketId, tenantId, raw,
+                                    classification, similarText, history);
+                        }
+                        return diagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
+                                similarText, history);
+                    });
             Map<String, Object> out = new HashMap<>();
             out.put(TicketState.DIAGNOSIS_REPORT, outcome.report());
             out.put(TicketState.SIMILAR_TICKETS, similar);

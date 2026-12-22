@@ -1237,7 +1237,7 @@ dolphin:
 
 在原单轮诊断之外新增 `PlanningDiagnosisAgent`：`Plan → Act → Observe → Replan → Synthesize`。模型只提出假设、解释观测、综合结论；循环、工具白名单、预算、终止条件由确定性 Java 控制。
 
-- **计划契约**：模型输出 JSON（`hypotheses/steps/stopCriteria`），步骤工具只能取白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets/getServiceTopology/getRecentChanges`。
+- **计划契约**：模型输出 JSON（`hypotheses/steps/stopCriteria`），步骤工具只能取白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets/getServiceTopology/getRecentChanges/searchSimilarIncidents`。
 - **预算**：`max-steps`（默认 5）、`max-replans`（默认 2）、`max-tokens`（默认 6000）、`max-duration`（默认 20s）；预算耗尽/非法计划/工具异常/无证据一律 fail-closed 转人工，并记录 `stopReason`。
 - **轨迹**：每次 run 记录 `PLAN/ACT/TOOL/OBSERVE/REPLAN/SYNTHESIZE`，可直接从 `/api/tickets/{id}/agent-trace` 回放“计划-取证-结论”。
 - **工具面**：只读 `getLogs`、`getActiveAlerts`（sim 默认实现）；`getServiceTopology` 返回确定性模拟拓扑；`getRecentChanges` 按 CI 读取真实 `change_request` 台账近 N 小时摘要（默认 24h，上限 30 天，不含审批链/回滚原因）。写操作仍只能由最终报告建议、由审批令牌与执行器落地。
@@ -1276,6 +1276,16 @@ dolphin:
 ```
 
 边界：C.1 只覆盖诊断→评审→裁决；Remediator/Verifier 角色、跨 run 的父子轨迹与在线协作看板在后续。
+
+## 长期情景记忆（D，V21）
+
+工单结单时把「症状 → 处置」沉淀为 `incident_episode`，诊断时作为只读工具召回相似历史事故。
+
+- **沉淀**：`TicketGraphRunner` 在 CLOSED 收尾后调用 `IncidentMemoryService.captureClosedTicket`，记录租户（`customer_id`）、工单号、CI、症状、处置摘要与质量分（CSAT 归一，无 CSAT 用 0.5）；失败只告警，不影响结单。
+- **召回**：`searchSimilarIncidents(query)` 按租户作用域召回 `incident_episode`，中文按单字/双字、英文数字按词做词面相似度，按相似度 → 质量分排序。
+- **租户隔离**：模型参数不含 `tenantId`，由 `IncidentTenantContext` 在诊断入口绑定当前租户；非空租户只查本租户，内部渠道（null）查全量。
+- **工具面**：`searchSimilarIncidents` 同时接入 legacy 诊断与 planning 白名单（第 8 个只读工具）。
+- **边界**：词面检索不是语义向量检索；根因字段暂未单独结构化；情景质量分依赖 CSAT，后续可接入质检结果。
 
 ## 变更管理（V17）
 

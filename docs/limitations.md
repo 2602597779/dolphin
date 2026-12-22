@@ -30,7 +30,7 @@ Agent 能力边界（当前约 L3 起步）：
 - 规划：已有 `PlanningDiagnosisAgent` 的 Plan→Act→Observe→Replan→Synthesize，默认关闭；legacy vs planning 已有脚本桩对照评测，但真实模型计划稳定性仍需 live 验证。
 - 工具面：规划白名单 7 个只读工具；服务拓扑为确定性模拟数据，近期变更读真实台账摘要；尚无全量 CMDB/调用链工具。
 - 多 Agent：已有诊断阶段的 COMMANDER/INVESTIGATOR/REVIEWER 协作与 handoff（默认关闭）；Remediator/Verifier 角色、跨 run 父子轨迹与在线看板未实现。
-- 长期记忆：只有会话 checkpoint 与知识库，无情景记忆（D 批）。
+- 长期记忆：已有 V21 `incident_episode` 情景记忆（结单沉淀 + 租户隔离 + 词面召回）；非语义向量检索，根因未结构化。
 - 轨迹：工具级埋点覆盖诊断/规划；分诊/回复/质检只记 run 级；无保留期清理任务。
 - 评测：轨迹评测与规划循环用 scripted 模型/工具，不是完整真实模型轨迹回归。
 

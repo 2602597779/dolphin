@@ -50,11 +50,13 @@ class TicketGraphRunnerTest {
     private final TicketStatusService statusService = mock(TicketStatusService.class);
     private final TicketEventPublisher eventPublisher = mock(TicketEventPublisher.class);
     private final QualityReviewService qualityReviewService = mock(QualityReviewService.class);
+    private final com.dolphin.ticket.memory.IncidentMemoryService incidentMemoryService =
+            mock(com.dolphin.ticket.memory.IncidentMemoryService.class);
 
     private TicketGraphRunner runner(Executor executor) {
         return new TicketGraphRunner(compiler, checkpointStore, roundService, humanTicketPool,
                 auditLogger, statusService, eventPublisher, qualityReviewService,
-                new LocalTicketTaskQueue(executor));
+                incidentMemoryService, new LocalTicketTaskQueue(executor));
     }
 
     @Test

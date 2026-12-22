@@ -1,5 +1,6 @@
 package com.dolphin.ticket.agent;
 
+import com.dolphin.ticket.memory.IncidentMemoryTools;
 import com.dolphin.ticket.tool.DiagnosisTools;
 import com.dolphin.ticket.tool.ResourceTools;
 import com.dolphin.ticket.tool.TopologyTools;
@@ -23,20 +24,24 @@ public class PlanningToolbox {
     public static final String GET_ACTIVE_ALERTS = "getActiveAlerts";
     public static final String GET_SERVICE_TOPOLOGY = "getServiceTopology";
     public static final String GET_RECENT_CHANGES = "getRecentChanges";
+    public static final String SEARCH_SIMILAR_INCIDENTS = "searchSimilarIncidents";
 
     private static final Set<String> ALLOWED = Set.of(
             GET_INSTANCE_STATUS, GET_METRICS, SEARCH_SIMILAR_TICKETS, GET_LOGS,
-            GET_ACTIVE_ALERTS, GET_SERVICE_TOPOLOGY, GET_RECENT_CHANGES);
+            GET_ACTIVE_ALERTS, GET_SERVICE_TOPOLOGY, GET_RECENT_CHANGES,
+            SEARCH_SIMILAR_INCIDENTS);
 
     private final ResourceTools resourceTools;
     private final DiagnosisTools diagnosisTools;
     private final TopologyTools topologyTools;
+    private final IncidentMemoryTools incidentMemoryTools;
 
     public PlanningToolbox(ResourceTools resourceTools, DiagnosisTools diagnosisTools,
-                           TopologyTools topologyTools) {
+                           TopologyTools topologyTools, IncidentMemoryTools incidentMemoryTools) {
         this.resourceTools = resourceTools;
         this.diagnosisTools = diagnosisTools;
         this.topologyTools = topologyTools;
+        this.incidentMemoryTools = incidentMemoryTools;
     }
 
     public Set<String> allowedTools() {
@@ -63,6 +68,8 @@ public class PlanningToolbox {
                     required(safe, "serviceId"));
             case GET_RECENT_CHANGES -> topologyTools.getRecentChanges(
                     required(safe, "serviceId"), intArg(safe, "windowHours", 24));
+            case SEARCH_SIMILAR_INCIDENTS -> incidentMemoryTools.searchSimilarIncidents(
+                    required(safe, "query"));
             default -> throw new IllegalArgumentException("未注册的规划工具: " + tool);
         };
     }

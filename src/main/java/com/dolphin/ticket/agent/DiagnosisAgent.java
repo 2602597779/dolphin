@@ -66,6 +66,7 @@ public class DiagnosisAgent {
     public DiagnosisAgent(ChatClient.Builder chatClientBuilder,
                           ResourceTools resourceTools,
                           DiagnosisTools diagnosisTools,
+                          com.dolphin.ticket.memory.IncidentMemoryTools incidentMemoryTools,
                           ActionRegistry actionRegistry,
                           ObjectMapper objectMapper,
                           LlmGuard llmGuard,
@@ -78,7 +79,8 @@ public class DiagnosisAgent {
         String whitelist = actionRegistry.descriptors().stream()
                 .map(d -> "- " + d.name() + ":" + d.displayName())
                 .collect(Collectors.joining("\n"));
-        ToolCallback[] tracedTools = Arrays.stream(ToolCallbacks.from(resourceTools, diagnosisTools))
+        ToolCallback[] tracedTools = Arrays.stream(ToolCallbacks.from(resourceTools, diagnosisTools,
+                        incidentMemoryTools))
                 .map(TracedToolCallback::new)
                 .toArray(ToolCallback[]::new);
         this.chatClient = chatClientBuilder

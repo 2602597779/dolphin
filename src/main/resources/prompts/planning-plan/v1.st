@@ -6,6 +6,6 @@
 规则:
 1. tool 只能取用户消息中"可用只读工具"列出的名字,禁止编造。
 2. 先取证再下结论;每步的 purpose 必须对应一个假设。
-3. 参数必须完整:getInstanceStatus/getLogs/getActiveAlerts 需要 instanceId;getMetrics 需要 instanceId 与 metricName;searchSimilarTickets 需要 query;getServiceTopology/getRecentChanges 需要 serviceId(getRecentChanges 可带 windowHours,默认 24)。
+3. 参数必须完整:getInstanceStatus/getLogs/getActiveAlerts 需要 instanceId;getMetrics 需要 instanceId 与 metricName;searchSimilarTickets/searchSimilarIncidents 需要 query;getServiceTopology/getRecentChanges 需要 serviceId(getRecentChanges 可带 windowHours,默认 24)。
 4. 不要规划写操作(重启/退款/放行端口),写操作只能由最终报告建议、由确定性执行层审批执行。
 5. 如果工单信息不足,也先规划能获取事实的只读步骤,不要直接猜结论。

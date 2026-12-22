@@ -58,6 +58,7 @@ public class TicketGraphRunner {
     private final TicketStatusService statusService;
     private final TicketEventPublisher eventPublisher;
     private final QualityReviewService qualityReviewService;
+    private final com.dolphin.ticket.memory.IncidentMemoryService incidentMemoryService;
 
     /**
      * 任务投递队列(P0 多实例就绪:从"直连进程内线程池"抽成接口)。
@@ -74,6 +75,7 @@ public class TicketGraphRunner {
                              TicketStatusService statusService,
                              TicketEventPublisher eventPublisher,
                              QualityReviewService qualityReviewService,
+                             com.dolphin.ticket.memory.IncidentMemoryService incidentMemoryService,
                              TicketTaskQueue taskQueue) {
         this.compiler = compiler;
         this.checkpointStore = checkpointStore;
@@ -83,6 +85,7 @@ public class TicketGraphRunner {
         this.statusService = statusService;
         this.eventPublisher = eventPublisher;
         this.qualityReviewService = qualityReviewService;
+        this.incidentMemoryService = incidentMemoryService;
         this.taskQueue = taskQueue;
     }
 
@@ -200,6 +203,11 @@ public class TicketGraphRunner {
         // 异步质检:结单轮收尾事务提交后调度(CLOSED 与终稿已原子可见;
         // 先调度会有 REJECT 重开的 ESCALATED 被收尾 CLOSED 覆盖的竞态)
         if (TicketService.STATUS_CLOSED.equals(finalStatus)) {
+            try {
+                incidentMemoryService.captureClosedTicket(ticketId, finalReply);
+            } catch (Exception e) {
+                log.warn("情景记忆沉淀失败,不影响结单: ticketId={}", ticketId, e);
+            }
             qualityReviewService.reviewAsync(ticketId, finalReply);
         }
         publishResult(ticketId);

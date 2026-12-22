@@ -68,6 +68,7 @@ class ReplyFailureCompensationTest {
         TicketGraphRunner runner = new TicketGraphRunner(compiler, checkpointStore, roundService,
                 humanTicketPool, auditLogger, statusService, new TicketEventPublisher(),
                 mock(com.dolphin.ticket.service.QualityReviewService.class),
+                mock(com.dolphin.ticket.memory.IncidentMemoryService.class),
                 new LocalTicketTaskQueue(executor));
         return new TicketController(ticketService,
                 mock(com.dolphin.ticket.service.SubmitIdempotencyService.class),

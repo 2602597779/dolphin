@@ -322,7 +322,7 @@ flowchart LR
 
 - 循环由 Java 控制，模型只做计划/观测解释/综合；`PlanningModel` 是模型边界，离线测试注入脚本实现。
 - 预算：步数、重规划次数、token、时长；预算耗尽/非法工具/工具异常/无证据 fail-closed 转人工。
-- 只读工具白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets/getServiceTopology/getRecentChanges`；写操作仍走审批令牌 + 执行器。
+- 只读工具白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets/getServiceTopology/getRecentChanges/searchSimilarIncidents`；写操作仍走审批令牌 + 执行器。
 - `getServiceTopology` 目前是确定性模拟拓扑；`getRecentChanges` 读真实 `change_request` 台账（CI + 时间窗摘要）。为避免 ticket → change 反向依赖形成新模块环，消费方定义 `RecentChangeQuery` 端口，由 `ChangeService` 实现。
 - 开关 `dolphin.agent.planning.enabled` 默认关闭，关闭时回退原 `DiagnosisAgent`。
 - 轨迹复用 V20：`PLAN/ACT/TOOL/OBSERVE/REPLAN/SYNTHESIZE` 与 `stopReason` 可在工单轨迹接口回放。
@@ -343,7 +343,24 @@ flowchart LR
 - 开关 `dolphin.agent.multi-agent.enabled` 默认关闭；调查异常与评审拒绝都收敛为 `proposalInvalid=true` 转人工。
 - 边界：当前只有诊断阶段协作；Remediator/Verifier、父子 run 关联与实时看板未实现。
 
-## 17. 配置切换（默认单机，接口留口）
+## 17. 长期情景记忆（D，V21）
+
+```mermaid
+flowchart LR
+    CLOSE[工单 CLOSED] --> CAP[IncidentMemoryService<br/>沉淀症状/处置/质量分]
+    CAP --> DB[(incident_episode)]
+    DIAG[诊断入口<br/>绑定租户作用域] --> TOOL[searchSimilarIncidents]
+    TOOL --> RANK[词面相似度<br/>相似度→质量分]
+    RANK --> DB
+```
+
+- `incident_episode` 按租户 + 创建时间建索引；沉淀失败只告警，不影响结单。
+- 召回是确定性词面匹配（中文单字/双字、英文数字按词），离线可测；后续可替换为向量检索。
+- 模型工具参数不含 `tenantId`，由 `IncidentTenantContext` 在诊断入口绑定，避免模型越权选择租户。
+- 工具 `searchSimilarIncidents` 同时接入 legacy 诊断与 planning 白名单。
+- 边界：非语义检索；根因未结构化；质量分暂取 CSAT 归一值。
+
+## 18. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |
