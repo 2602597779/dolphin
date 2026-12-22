@@ -54,6 +54,16 @@ public interface CloudApi {
     /** 查询实例监控指标(人读文本,供 LLM 只读工具) */
     String getMetrics(String instanceId, String metricName);
 
+    /** 查询实例近期日志(只读;数据源不支持时返回明确说明) */
+    default String getLogs(String instanceId, String keyword) {
+        return "实例 " + instanceId + " 日志查询:当前数据源未提供日志,关键词=" + keyword;
+    }
+
+    /** 查询实例/服务当前活跃告警(只读;数据源不支持时返回明确说明) */
+    default String getActiveAlerts(String instanceId) {
+        return "实例 " + instanceId + " 活跃告警:当前数据源未提供告警数据";
+    }
+
     /** 重启实例——写操作,只允许审批通过后由 ActionExecutor 调用 */
     String restartInstance(String instanceId);
 

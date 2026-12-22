@@ -74,6 +74,8 @@ public class TicketGraphConfig {
     @Bean
     public StateGraph ticketStateGraph(TriageAgent triageAgent,
                                        DiagnosisAgent diagnosisAgent,
+                                       com.dolphin.ticket.agent.PlanningDiagnosisAgent planningDiagnosisAgent,
+                                       com.dolphin.ticket.agent.PlanningProperties planningProperties,
                                        KbAnswerAgent kbAnswerAgent,
                                        ReplyAgent replyAgent,
                                        TicketRetriever ticketRetriever,
@@ -119,10 +121,13 @@ public class TicketGraphConfig {
             Map<String, Object> classification = TicketState.map(state, TicketState.CLASSIFICATION);
             String tenantId = tenantOf(ticketService, state);
             List<String> similar = ticketRetriever.retrieve(retrievalQuery(state, raw), 3, tenantId);
-            DiagnosisAgent.DiagnosisOutcome outcome =
-                    diagnosisAgent.diagnose(TicketState.str(state, TicketState.TICKET_ID, ""), tenantId,
-                            raw, classification, String.join("\n", similar),
-                            TicketState.str(state, TicketState.CONVERSATION_HISTORY, ""));
+            String ticketId = TicketState.str(state, TicketState.TICKET_ID, "");
+            String history = TicketState.str(state, TicketState.CONVERSATION_HISTORY, "");
+            DiagnosisAgent.DiagnosisOutcome outcome = planningProperties.isEnabled()
+                    ? planningDiagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
+                            String.join("\n", similar), history)
+                    : diagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
+                            String.join("\n", similar), history);
             Map<String, Object> out = new HashMap<>();
             out.put(TicketState.DIAGNOSIS_REPORT, outcome.report());
             out.put(TicketState.SIMILAR_TICKETS, similar);

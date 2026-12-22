@@ -22,14 +22,18 @@ class PromptContractTest {
             "diagnosis", new String[]{"PROPOSAL:", "根因", "不要凭空编造"},
             "kb-answer", new String[]{"片段", "不要编造"},
             "reply", new String[]{"未审批", "不得承诺", "不要编造"},
-            "quality", new String[]{"VERDICT:PASS", "VERDICT:REJECT", "合规"});
+            "quality", new String[]{"VERDICT:PASS", "VERDICT:REJECT", "合规"},
+            "planning-plan", new String[]{"JSON", "tool", "只读"},
+            "planning-observe", new String[]{"enoughEvidence", "replan", "不要编造"},
+            "planning-synthesize", new String[]{"PROPOSAL:", "证据不足", "根因"});
 
     private final PromptLoader loader = new PromptLoader(new PromptProperties());
 
     @Test
     void manifestCoversAllPromptsAndVersionsExist() {
         assertThat(loader.manifest().keySet())
-                .containsExactlyInAnyOrder("triage", "diagnosis", "kb-answer", "reply", "quality");
+                .containsExactlyInAnyOrder("triage", "diagnosis", "kb-answer", "reply", "quality",
+                        "planning-plan", "planning-observe", "planning-synthesize");
         assertThat(loader.activeVersions().values()).allMatch(v -> v.matches("v\\d+"));
 
         loader.manifest().keySet().forEach(id -> {

@@ -107,6 +107,17 @@ public class CloudApiService implements CloudApi {
         return "实例 " + instanceId + " 指标 " + metricName + ":最近 1 小时持续高于阈值 85%(mock 数据)";
     }
 
+    @Override
+    public String getLogs(String instanceId, String keyword) {
+        return "实例 " + instanceId + " 近期日志(mock):kernel: oom-killer invoked; "
+                + "service health check timeout; keyword=" + keyword;
+    }
+
+    @Override
+    public String getActiveAlerts(String instanceId) {
+        return "实例 " + instanceId + " 活跃告警(mock):[P1] 实例不可达 / [P2] CPU 持续高于 90%";
+    }
+
     /** 重启实例——写操作,只允许审批通过后由 execute 节点调用 */
     @Override
     public String restartInstance(String instanceId) {

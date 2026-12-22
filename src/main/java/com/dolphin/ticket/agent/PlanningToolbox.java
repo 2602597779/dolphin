@@ -1,0 +1,74 @@
+package com.dolphin.ticket.agent;
+
+import com.dolphin.ticket.tool.DiagnosisTools;
+import com.dolphin.ticket.tool.ResourceTools;
+import org.springframework.stereotype.Component;
+
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 规划循环的只读工具面:动作名 → 确定性 Java 调用。
+ *
+ * <p>白名单即事实来源:计划里出现未注册工具直接判非法,绝不猜测执行。
+ */
+@Component
+public class PlanningToolbox {
+
+    public static final String GET_INSTANCE_STATUS = "getInstanceStatus";
+    public static final String GET_METRICS = "getMetrics";
+    public static final String SEARCH_SIMILAR_TICKETS = "searchSimilarTickets";
+    public static final String GET_LOGS = "getLogs";
+    public static final String GET_ACTIVE_ALERTS = "getActiveAlerts";
+
+    private static final Set<String> ALLOWED = Set.of(
+            GET_INSTANCE_STATUS, GET_METRICS, SEARCH_SIMILAR_TICKETS, GET_LOGS, GET_ACTIVE_ALERTS);
+
+    private final ResourceTools resourceTools;
+    private final DiagnosisTools diagnosisTools;
+
+    public PlanningToolbox(ResourceTools resourceTools, DiagnosisTools diagnosisTools) {
+        this.resourceTools = resourceTools;
+        this.diagnosisTools = diagnosisTools;
+    }
+
+    public Set<String> allowedTools() {
+        return ALLOWED;
+    }
+
+    public boolean supports(String tool) {
+        return tool != null && ALLOWED.contains(tool);
+    }
+
+    /** 执行一次只读工具;参数缺失/工具未注册抛 IllegalArgumentException */
+    public String execute(String tool, Map<String, String> args) {
+        Map<String, String> safe = args == null ? Map.of() : args;
+        return switch (tool) {
+            case GET_INSTANCE_STATUS -> resourceTools.getInstanceStatus(required(safe, "instanceId"));
+            case GET_METRICS -> resourceTools.getMetrics(required(safe, "instanceId"),
+                    safe.getOrDefault("metricName", "cpu"));
+            case GET_LOGS -> resourceTools.getLogs(required(safe, "instanceId"),
+                    safe.getOrDefault("keyword", ""));
+            case GET_ACTIVE_ALERTS -> resourceTools.getActiveAlerts(required(safe, "instanceId"));
+            case SEARCH_SIMILAR_TICKETS -> diagnosisTools.searchSimilarTickets(
+                    required(safe, "query"), intArg(safe, "topK", 3));
+            default -> throw new IllegalArgumentException("未注册的规划工具: " + tool);
+        };
+    }
+
+    private static String required(Map<String, String> args, String key) {
+        String value = args.get(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("工具参数缺失: " + key);
+        }
+        return value;
+    }
+
+    private static int intArg(Map<String, String> args, String key, int defaultValue) {
+        try {
+            return Integer.parseInt(args.getOrDefault(key, String.valueOf(defaultValue)));
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+}

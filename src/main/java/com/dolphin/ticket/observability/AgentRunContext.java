@@ -18,6 +18,7 @@ public final class AgentRunContext implements AutoCloseable {
     public static final String STATUS_SUCCESS = "SUCCESS";
     public static final String STATUS_FAILED = "FAILED";
     public static final String STATUS_ESCALATED = "ESCALATED";
+    public static final String STATUS_BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED";
     public static final String STATUS_ABORTED = "ABORTED";
 
     private static final ThreadLocal<AgentRunContext> CURRENT = new ThreadLocal<>();
@@ -30,6 +31,8 @@ public final class AgentRunContext implements AutoCloseable {
     private boolean usageListenerInstalled;
 
     private int stepNo;
+    private int promptTokens;
+    private int completionTokens;
     private boolean finished;
 
     private AgentRunContext(AgentTraceRecorder recorder, String runId, AgentRunContext previous) {
@@ -48,8 +51,11 @@ public final class AgentRunContext implements AutoCloseable {
         AgentRunContext context = new AgentRunContext(recorder, runId, previous);
         CURRENT.set(context);
         if (recorder != null && runId != null) {
-            Consumer<LlmUsageContext.Usage> listener = usage ->
-                    recorder.recordUsage(runId, usage.promptTokens(), usage.completionTokens(), usage.cost());
+            Consumer<LlmUsageContext.Usage> listener = usage -> {
+                context.promptTokens += Math.max(0, usage.promptTokens());
+                context.completionTokens += Math.max(0, usage.completionTokens());
+                recorder.recordUsage(runId, usage.promptTokens(), usage.completionTokens(), usage.cost());
+            };
             context.previousUsageListener = LlmUsageContext.setUsageListener(listener);
             context.usageListenerInstalled = true;
         }
@@ -69,6 +75,26 @@ public final class AgentRunContext implements AutoCloseable {
 
     public String runId() {
         return runId;
+    }
+
+    /** 本 run 已消耗 token(仅统计带 usage 的模型调用) */
+    public int totalTokens() {
+        return promptTokens + completionTokens;
+    }
+
+    /** 本 run 已耗时(毫秒) */
+    public long elapsedMillis() {
+        return elapsedMs(startedNanos);
+    }
+
+    /** 记录一个带工具名的阶段步骤(如 ACT 选择某工具) */
+    public void phaseStep(String phase, String toolName, String input, String output, String status) {
+        if (recorder == null || runId == null) {
+            return;
+        }
+        stepNo++;
+        recorder.appendStep(runId, stepNo, phase, toolName, input, output,
+                status == null ? "OK" : status, null, 0L);
     }
 
     /** 记录一个非工具步骤(PLAN/OBSERVE/REPLAN/SYNTHESIZE/REVIEW) */

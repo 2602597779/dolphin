@@ -306,7 +306,26 @@ flowchart LR
 - 查询按工单数据范围鉴权；运营全局查询需 `METRICS_READ`。
 - 评测用 scripted tool calls 做轨迹断言（必调工具/最大步数/禁用工具/异常），后续 B/C/D 复用。
 
-## 15. 配置切换（默认单机，接口留口）
+## 15. 规划式诊断（B）
+
+```mermaid
+flowchart LR
+    CTX[工单上下文] --> PLAN[Plan<br/>假设/步骤/停止条件]
+    PLAN --> ACT[Act<br/>白名单只读工具]
+    ACT --> OBS[Observe<br/>证据是否充分]
+    OBS -->|replan| REPLAN[Replan<br/>≤2 次]
+    REPLAN --> ACT
+    OBS -->|enough| SYN[Synthesize<br/>报告 + PROPOSAL]
+    SYN --> OUT[DiagnosisOutcome]
+```
+
+- 循环由 Java 控制，模型只做计划/观测解释/综合；`PlanningModel` 是模型边界，离线测试注入脚本实现。
+- 预算：步数、重规划次数、token、时长；预算耗尽/非法工具/工具异常/无证据 fail-closed 转人工。
+- 只读工具白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets`；写操作仍走审批令牌 + 执行器。
+- 开关 `dolphin.agent.planning.enabled` 默认关闭，关闭时回退原 `DiagnosisAgent`。
+- 轨迹复用 V20：`PLAN/ACT/TOOL/OBSERVE/REPLAN/SYNTHESIZE` 与 `stopReason` 可在工单轨迹接口回放。
+
+## 16. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

@@ -25,3 +25,18 @@ quality:
   owner: quality-platform
   updated: 2026-12-14
   changelog: 固化合规/准确/语气三维度与 VERDICT 结论行
+planning-plan:
+  active: v1
+  owner: ticket-platform
+  updated: 2026-12-22
+  changelog: 规划式诊断:假设/步骤/停止条件的 JSON 契约,只允许只读工具
+planning-observe:
+  active: v1
+  owner: ticket-platform
+  updated: 2026-12-22
+  changelog: 观测分析:证据是否充分与是否重规划的 JSON 契约
+planning-synthesize:
+  active: v1
+  owner: ticket-platform
+  updated: 2026-12-22
+  changelog: 基于证据综合诊断报告,沿用 PROPOSAL 动作契约行

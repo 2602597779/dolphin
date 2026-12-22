@@ -37,4 +37,19 @@ public class ResourceTools {
         auditLogger.log("-", "getMetrics", "instanceId=" + instanceId + " metric=" + metricName);
         return cloudApiService.getMetrics(instanceId, metricName);
     }
+
+    /** 查询实例近期日志 */
+    @Tool(name = "getLogs", description = "查询实例近期日志,可按关键词过滤")
+    public String getLogs(@ToolParam(description = "实例 ID") String instanceId,
+                          @ToolParam(description = "关键词,如 OOM/timeout") String keyword) {
+        auditLogger.log("-", "getLogs", "instanceId=" + instanceId + " keyword=" + keyword);
+        return cloudApiService.getLogs(instanceId, keyword);
+    }
+
+    /** 查询实例当前活跃告警 */
+    @Tool(name = "getActiveAlerts", description = "查询实例或服务当前活跃告警")
+    public String getActiveAlerts(@ToolParam(description = "实例 ID") String instanceId) {
+        auditLogger.log("-", "getActiveAlerts", "instanceId=" + instanceId);
+        return cloudApiService.getActiveAlerts(instanceId);
+    }
 }

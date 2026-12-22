@@ -1231,7 +1231,30 @@ dolphin:
       max-summary-chars: 2048
 ```
 
-边界：当前工具级埋点只覆盖诊断链路；分诊/回复/质检仅记录 run 级；轨迹保留期清理与规划/多 Agent 轨迹在后续批次。
+边界：当前工具级埋点覆盖诊断链路与规划式诊断；分诊/回复/质检仅记录 run 级；轨迹保留期清理与多 Agent 轨迹在后续批次。
+
+## 规划式诊断（B，默认关闭）
+
+在原单轮诊断之外新增 `PlanningDiagnosisAgent`：`Plan → Act → Observe → Replan → Synthesize`。模型只提出假设、解释观测、综合结论；循环、工具白名单、预算、终止条件由确定性 Java 控制。
+
+- **计划契约**：模型输出 JSON（`hypotheses/steps/stopCriteria`），步骤工具只能取白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets`。
+- **预算**：`max-steps`（默认 5）、`max-replans`（默认 2）、`max-tokens`（默认 6000）、`max-duration`（默认 20s）；预算耗尽/非法计划/工具异常/无证据一律 fail-closed 转人工，并记录 `stopReason`。
+- **轨迹**：每次 run 记录 `PLAN/ACT/TOOL/OBSERVE/REPLAN/SYNTHESIZE`，可直接从 `/api/tickets/{id}/agent-trace` 回放“计划-取证-结论”。
+- **工具面**：新增只读 `getLogs`、`getActiveAlerts`（sim 默认实现）；写操作仍只能由最终报告建议、由审批令牌与执行器落地。
+- **回退**：开关关闭时完全走原 `DiagnosisAgent`，现有行为不变。
+
+```yaml
+dolphin:
+  agent:
+    planning:
+      enabled: false
+      max-steps: 5
+      max-replans: 2
+      max-tokens: 6000
+      max-duration: 20s
+```
+
+边界：当前只覆盖诊断链路；拓扑/变更记录工具、真实模型计划稳定性与 legacy vs planning 对照评测在 B.2/B.3。
 
 ## 变更管理（V17）
 
