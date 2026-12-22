@@ -327,7 +327,23 @@ flowchart LR
 - 开关 `dolphin.agent.planning.enabled` 默认关闭，关闭时回退原 `DiagnosisAgent`。
 - 轨迹复用 V20：`PLAN/ACT/TOOL/OBSERVE/REPLAN/SYNTHESIZE` 与 `stopReason` 可在工单轨迹接口回放。
 
-## 16. 配置切换（默认单机，接口留口）
+## 16. 多 Agent 协作（C）
+
+```mermaid
+flowchart LR
+    CM1[COMMANDER<br/>派发] --> INV[INVESTIGATOR<br/>legacy / planning 诊断]
+    INV --> REV[REVIEWER<br/>确定性规则评审]
+    REV -->|通过| CM2[COMMANDER<br/>进入审批/执行]
+    REV -->|拒绝| HUMAN[转人工]
+```
+
+- 调查角色通过 `Investigator` 函数接口注入，复用既有诊断实现，不重复推理。
+- 评审不调用模型：契约非法/报告为空/置信度低于阈值拒绝；无写操作建议通过。
+- `AgentBoard` 记录角色产出与 handoff；协作 run 以 `diagnosis-multi`/`MULTI` 写 V20，并产生 `agent-handoff` 审计事件。
+- 开关 `dolphin.agent.multi-agent.enabled` 默认关闭；调查异常与评审拒绝都收敛为 `proposalInvalid=true` 转人工。
+- 边界：当前只有诊断阶段协作；Remediator/Verifier、父子 run 关联与实时看板未实现。
+
+## 17. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

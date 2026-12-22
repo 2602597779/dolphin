@@ -76,6 +76,8 @@ public class TicketGraphConfig {
                                        DiagnosisAgent diagnosisAgent,
                                        com.dolphin.ticket.agent.PlanningDiagnosisAgent planningDiagnosisAgent,
                                        com.dolphin.ticket.agent.PlanningProperties planningProperties,
+                                       com.dolphin.ticket.agent.multi.MultiAgentCoordinator multiAgentCoordinator,
+                                       com.dolphin.ticket.agent.multi.MultiAgentProperties multiAgentProperties,
                                        KbAnswerAgent kbAnswerAgent,
                                        ReplyAgent replyAgent,
                                        TicketRetriever ticketRetriever,
@@ -123,11 +125,21 @@ public class TicketGraphConfig {
             List<String> similar = ticketRetriever.retrieve(retrievalQuery(state, raw), 3, tenantId);
             String ticketId = TicketState.str(state, TicketState.TICKET_ID, "");
             String history = TicketState.str(state, TicketState.CONVERSATION_HISTORY, "");
-            DiagnosisAgent.DiagnosisOutcome outcome = planningProperties.isEnabled()
-                    ? planningDiagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
-                            String.join("\n", similar), history)
-                    : diagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
-                            String.join("\n", similar), history);
+            String similarText = String.join("\n", similar);
+            DiagnosisAgent.DiagnosisOutcome outcome;
+            if (multiAgentProperties.isEnabled()) {
+                outcome = multiAgentCoordinator.diagnose(
+                        planningProperties.isEnabled()
+                                ? planningDiagnosisAgent::diagnose
+                                : diagnosisAgent::diagnose,
+                        ticketId, tenantId, raw, classification, similarText, history);
+            } else if (planningProperties.isEnabled()) {
+                outcome = planningDiagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
+                        similarText, history);
+            } else {
+                outcome = diagnosisAgent.diagnose(ticketId, tenantId, raw, classification,
+                        similarText, history);
+            }
             Map<String, Object> out = new HashMap<>();
             out.put(TicketState.DIAGNOSIS_REPORT, outcome.report());
             out.put(TicketState.SIMILAR_TICKETS, similar);

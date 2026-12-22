@@ -1256,6 +1256,27 @@ dolphin:
 
 边界：当前只覆盖诊断链路；legacy vs planning 对照评测用脚本桩模型验证循环与收敛策略，不代表真实模型推理质量，真实模型计划稳定性需 live 验证。
 
+## 多 Agent 协作（C，默认关闭）
+
+在诊断节点前增加一层确定性协作：`COMMANDER 派发 → INVESTIGATOR 调查 → REVIEWER 评审 → COMMANDER 裁决`。
+
+- **调查角色复用**：`Investigator` 由既有 legacy 或 planning 诊断实现注入，不重复实现推理。
+- **评审是规则而非模型**：契约非法/报告为空/动作建议置信度低于 `review-min-confidence` 一律拒绝并转人工；无写操作建议则通过。
+- **AgentBoard**：按顺序记录角色产出与 handoff（`COMMANDER->INVESTIGATOR`、`INVESTIGATOR->REVIEWER`、`REVIEWER->COMMANDER`），并通过 `agent-handoff` 审计事件留痕。
+- **轨迹**：协作 run 以 `agent_name=diagnosis-multi`、`mode=MULTI` 写入 V20，回放 `DISPATCH/HANDOFF/REVIEW/DECISION`。
+- **失败收敛**：调查异常、评审拒绝都返回 `proposalInvalid=true`，沿既有路由转人工，不新增写操作面。
+- **回退**：开关关闭时完全走原单 Agent 诊断（planning 开关仍可独立控制）。
+
+```yaml
+dolphin:
+  agent:
+    multi-agent:
+      enabled: false
+      review-min-confidence: 0.6
+```
+
+边界：C.1 只覆盖诊断→评审→裁决；Remediator/Verifier 角色、跨 run 的父子轨迹与在线协作看板在后续。
+
 ## 变更管理（V17）
 
 把工单里的写操作沉淀为独立的变更单：`DRAFT → PENDING_APPROVAL → APPROVED/REJECTED → SUCCEEDED/FAILED → ROLLED_BACK/CANCELLED`。用于重启、放行端口、退款等影响面大的动作，避免只有「工单已审批」一层保护。
