@@ -321,7 +321,8 @@ flowchart LR
 
 - 循环由 Java 控制，模型只做计划/观测解释/综合；`PlanningModel` 是模型边界，离线测试注入脚本实现。
 - 预算：步数、重规划次数、token、时长；预算耗尽/非法工具/工具异常/无证据 fail-closed 转人工。
-- 只读工具白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets`；写操作仍走审批令牌 + 执行器。
+- 只读工具白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets/getServiceTopology/getRecentChanges`；写操作仍走审批令牌 + 执行器。
+- `getServiceTopology` 目前是确定性模拟拓扑；`getRecentChanges` 读真实 `change_request` 台账（CI + 时间窗摘要）。为避免 ticket → change 反向依赖形成新模块环，消费方定义 `RecentChangeQuery` 端口，由 `ChangeService` 实现。
 - 开关 `dolphin.agent.planning.enabled` 默认关闭，关闭时回退原 `DiagnosisAgent`。
 - 轨迹复用 V20：`PLAN/ACT/TOOL/OBSERVE/REPLAN/SYNTHESIZE` 与 `stopReason` 可在工单轨迹接口回放。
 

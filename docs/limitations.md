@@ -27,8 +27,8 @@
 已覆盖：Agent 轨迹（V20：run/step、诊断工具埋点、token/成本归因、轨迹查询与离线轨迹评测）。
 
 Agent 能力边界（当前约 L3 起步）：
-- 规划：已有 `PlanningDiagnosisAgent` 的 Plan→Act→Observe→Replan→Synthesize，默认关闭；模型计划稳定性、legacy vs planning 对照评测仍待 B.2/B.3。
-- 工具面：规划白名单仅 5 个只读工具；服务拓扑、近期变更记录未接入。
+- 规划：已有 `PlanningDiagnosisAgent` 的 Plan→Act→Observe→Replan→Synthesize，默认关闭；模型计划稳定性、legacy vs planning 对照评测仍待 B.3。
+- 工具面：规划白名单 7 个只读工具；服务拓扑为确定性模拟数据，近期变更读真实台账摘要；尚无全量 CMDB/调用链工具。
 - 多 Agent：图节点是流水线，不是角色协作/handoff/裁决（C 批）。
 - 长期记忆：只有会话 checkpoint 与知识库，无情景记忆（D 批）。
 - 轨迹：工具级埋点覆盖诊断/规划；分诊/回复/质检只记 run 级；无保留期清理任务。

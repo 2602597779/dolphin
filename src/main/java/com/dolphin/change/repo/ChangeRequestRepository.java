@@ -15,6 +15,10 @@ public interface ChangeRequestRepository extends JpaRepository<ChangeRequestEnti
 
     List<ChangeRequestEntity> findByTicketIdOrderByIdDesc(String ticketId);
 
+    /** Agent 只读工具:按 CI 回查近期变更(时间窗内,最多 20 条) */
+    List<ChangeRequestEntity> findTop20ByCiRefAndCreatedAtAfterOrderByIdDesc(String ciRef,
+                                                                            java.time.Instant since);
+
     /** 工单执行链幂等:同一工单+来源动作+目标只复用一张未终结的变更 */
     Optional<ChangeRequestEntity> findFirstByTicketIdAndSourceActionAndSourceTargetAndStatusInOrderByIdDesc(
             String ticketId, String sourceAction, String sourceTarget, Collection<String> statuses);

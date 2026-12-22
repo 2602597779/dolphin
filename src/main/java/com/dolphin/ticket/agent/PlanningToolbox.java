@@ -2,6 +2,7 @@ package com.dolphin.ticket.agent;
 
 import com.dolphin.ticket.tool.DiagnosisTools;
 import com.dolphin.ticket.tool.ResourceTools;
+import com.dolphin.ticket.tool.TopologyTools;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -20,16 +21,22 @@ public class PlanningToolbox {
     public static final String SEARCH_SIMILAR_TICKETS = "searchSimilarTickets";
     public static final String GET_LOGS = "getLogs";
     public static final String GET_ACTIVE_ALERTS = "getActiveAlerts";
+    public static final String GET_SERVICE_TOPOLOGY = "getServiceTopology";
+    public static final String GET_RECENT_CHANGES = "getRecentChanges";
 
     private static final Set<String> ALLOWED = Set.of(
-            GET_INSTANCE_STATUS, GET_METRICS, SEARCH_SIMILAR_TICKETS, GET_LOGS, GET_ACTIVE_ALERTS);
+            GET_INSTANCE_STATUS, GET_METRICS, SEARCH_SIMILAR_TICKETS, GET_LOGS,
+            GET_ACTIVE_ALERTS, GET_SERVICE_TOPOLOGY, GET_RECENT_CHANGES);
 
     private final ResourceTools resourceTools;
     private final DiagnosisTools diagnosisTools;
+    private final TopologyTools topologyTools;
 
-    public PlanningToolbox(ResourceTools resourceTools, DiagnosisTools diagnosisTools) {
+    public PlanningToolbox(ResourceTools resourceTools, DiagnosisTools diagnosisTools,
+                           TopologyTools topologyTools) {
         this.resourceTools = resourceTools;
         this.diagnosisTools = diagnosisTools;
+        this.topologyTools = topologyTools;
     }
 
     public Set<String> allowedTools() {
@@ -52,6 +59,10 @@ public class PlanningToolbox {
             case GET_ACTIVE_ALERTS -> resourceTools.getActiveAlerts(required(safe, "instanceId"));
             case SEARCH_SIMILAR_TICKETS -> diagnosisTools.searchSimilarTickets(
                     required(safe, "query"), intArg(safe, "topK", 3));
+            case GET_SERVICE_TOPOLOGY -> topologyTools.getServiceTopology(
+                    required(safe, "serviceId"));
+            case GET_RECENT_CHANGES -> topologyTools.getRecentChanges(
+                    required(safe, "serviceId"), intArg(safe, "windowHours", 24));
             default -> throw new IllegalArgumentException("未注册的规划工具: " + tool);
         };
     }

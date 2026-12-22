@@ -1237,10 +1237,10 @@ dolphin:
 
 在原单轮诊断之外新增 `PlanningDiagnosisAgent`：`Plan → Act → Observe → Replan → Synthesize`。模型只提出假设、解释观测、综合结论；循环、工具白名单、预算、终止条件由确定性 Java 控制。
 
-- **计划契约**：模型输出 JSON（`hypotheses/steps/stopCriteria`），步骤工具只能取白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets`。
+- **计划契约**：模型输出 JSON（`hypotheses/steps/stopCriteria`），步骤工具只能取白名单：`getInstanceStatus/getMetrics/getLogs/getActiveAlerts/searchSimilarTickets/getServiceTopology/getRecentChanges`。
 - **预算**：`max-steps`（默认 5）、`max-replans`（默认 2）、`max-tokens`（默认 6000）、`max-duration`（默认 20s）；预算耗尽/非法计划/工具异常/无证据一律 fail-closed 转人工，并记录 `stopReason`。
 - **轨迹**：每次 run 记录 `PLAN/ACT/TOOL/OBSERVE/REPLAN/SYNTHESIZE`，可直接从 `/api/tickets/{id}/agent-trace` 回放“计划-取证-结论”。
-- **工具面**：新增只读 `getLogs`、`getActiveAlerts`（sim 默认实现）；写操作仍只能由最终报告建议、由审批令牌与执行器落地。
+- **工具面**：只读 `getLogs`、`getActiveAlerts`（sim 默认实现）；`getServiceTopology` 返回确定性模拟拓扑；`getRecentChanges` 按 CI 读取真实 `change_request` 台账近 N 小时摘要（默认 24h，上限 30 天，不含审批链/回滚原因）。写操作仍只能由最终报告建议、由审批令牌与执行器落地。
 - **回退**：开关关闭时完全走原 `DiagnosisAgent`，现有行为不变。
 
 ```yaml
@@ -1254,7 +1254,7 @@ dolphin:
       max-duration: 20s
 ```
 
-边界：当前只覆盖诊断链路；拓扑/变更记录工具、真实模型计划稳定性与 legacy vs planning 对照评测在 B.2/B.3。
+边界：当前只覆盖诊断链路；真实模型计划稳定性与 legacy vs planning 对照评测在 B.3。
 
 ## 变更管理（V17）
 

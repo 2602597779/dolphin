@@ -30,7 +30,7 @@ import java.util.Set;
  * 状态机保证未审批不可执行、未执行不可验证、终态不可重复推进。
  */
 @Service
-public class ChangeService {
+public class ChangeService implements com.dolphin.ticket.tool.RecentChangeQuery {
 
     private static final Logger log = LoggerFactory.getLogger(ChangeService.class);
     private static final Set<String> TYPES = Set.of(
@@ -257,6 +257,24 @@ public class ChangeService {
         return rows.stream()
                 .filter(row -> visible(principal, row))
                 .map(this::view)
+                .toList();
+    }
+
+    /**
+     * Agent 只读工具:按 CI 回查时间窗内的近期变更。
+     *
+     * <p>不走工单可见性(内部诊断工具,只返回摘要,不暴露审批链/回滚原因);
+     * 由调用方(诊断 Agent)把结果作为证据。
+     */
+    @Transactional(readOnly = true)
+    public List<ChangeSummary> recentForCi(String ciRef, Instant since) {
+        if (ciRef == null || ciRef.isBlank()) {
+            return List.of();
+        }
+        return changeRepository.findTop20ByCiRefAndCreatedAtAfterOrderByIdDesc(
+                        ciRef.trim(), since == null ? Instant.EPOCH : since).stream()
+                .map(e -> new ChangeSummary(e.getId(), e.getTicketId(), e.getTitle(),
+                        e.getStatus(), e.getRiskLevel(), e.getCreatedAt(), e.getExecutedAt()))
                 .toList();
     }
 
