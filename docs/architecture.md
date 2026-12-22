@@ -305,6 +305,7 @@ flowchart LR
 - 摘要脱敏 + 截断 + SHA-256；完整输入不落库；recorder 用 `REQUIRES_NEW` 行级事务，失败 fail-soft。
 - 查询按工单数据范围鉴权；运营全局查询需 `METRICS_READ`。
 - 评测用 scripted tool calls 做轨迹断言（必调工具/最大步数/禁用工具/异常），后续 B/C/D 复用。
+- B.3 的 `PlanningVsLegacyEvalTest` 在同一批剧本上对照 legacy 与 planning：证据覆盖、工具调用数、根因收敛、重规划可见性、零证据转人工、写工具拦截；模型/工具输出为脚本桩。
 
 ## 15. 规划式诊断（B）
 

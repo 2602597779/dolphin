@@ -33,4 +33,4 @@
 - 计划 JSON 契约可能不稳定；非法计划直接转人工，不自动猜测。
 - 工具面 7 个只读工具；拓扑为模拟数据，变更记录为真实台账摘要，均不含敏感细节。
 - 为避免 ticket → change 反向依赖成环，近期变更通过消费方定义的 `RecentChangeQuery` 端口访问，`ChangeService` 实现该端口。
-- 尚无 legacy vs planning 的大规模对照评测；B.3 补。
+- 已有 `PlanningVsLegacyEvalTest` 脚本桩对照评测（证据覆盖、工具数、根因收敛、重规划、安全拦截）；真实模型推理质量仍需 live 对照。

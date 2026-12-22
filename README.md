@@ -1221,7 +1221,7 @@ Agent 的每次任务落一条 `agent_run`，每个决策步骤落 `agent_step`�
 - **安全**：摘要统一走 `PiiMasker` 并按 `dolphin.agent.trace.max-summary-chars` 截断；完整输入不落库；轨迹落库失败只告警，不影响 Agent 主流程。
 - **查询**：`GET /api/tickets/{id}/agent-trace`（租户/team 范围与工单一致）、`GET /api/admin/agent-runs?status=`、`GET /api/admin/agent-runs/{runId}`（需 `METRICS_READ`）。
 - **指标**：`dolphin.agent.runs{status}`、`steps{phase}`、`tokens{direction}`、`cost`、`trace.persist.failures{phase}`。
-- **评测**：`AgentTrajectoryEvalTest` 用 scripted tool calls 断言必调工具、最大步数、禁用工具与异常收敛；当前覆盖诊断链路的基线。
+- **评测**：`AgentTrajectoryEvalTest` 用 scripted tool calls 断言必调工具、最大步数、禁用工具与异常收敛；`PlanningVsLegacyEvalTest` 在同一批故障剧本上对照 legacy 单轮轨迹与 planning 循环的证据覆盖、工具调用数、根因收敛、重规划可见性与写操作拦截。
 
 ```yaml
 dolphin:
@@ -1254,7 +1254,7 @@ dolphin:
       max-duration: 20s
 ```
 
-边界：当前只覆盖诊断链路；真实模型计划稳定性与 legacy vs planning 对照评测在 B.3。
+边界：当前只覆盖诊断链路；legacy vs planning 对照评测用脚本桩模型验证循环与收敛策略，不代表真实模型推理质量，真实模型计划稳定性需 live 验证。
 
 ## 变更管理（V17）
 
