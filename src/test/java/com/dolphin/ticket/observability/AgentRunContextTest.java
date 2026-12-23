@@ -58,6 +58,22 @@ class AgentRunContextTest {
     }
 
     @Test
+    void nestedRunLinksToParent() {
+        when(recorder.startRun(anyString(), any(), any(), anyString(), anyString()))
+                .thenReturn("run-parent").thenReturn("run-child");
+
+        try (AgentRunContext parent = AgentRunContext.start(recorder, "diagnosis-multi", "T5", null,
+                "goal", "MULTI")) {
+            try (AgentRunContext child = AgentRunContext.start(recorder, "diagnosis", "T5", null,
+                    "goal", "PLANNING")) {
+                assertThat(child.runId()).isEqualTo("run-child");
+            }
+        }
+
+        verify(recorder).linkParent("run-child", "run-parent");
+    }
+
+    @Test
     void noContextMeansNoTrace() {
         assertThat(AgentRunContext.traceTool("x", "in", () -> "ok")).isEqualTo("ok");
         assertThat(AgentRunContext.current()).isNull();

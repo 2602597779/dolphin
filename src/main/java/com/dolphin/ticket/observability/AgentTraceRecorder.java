@@ -71,6 +71,30 @@ public class AgentTraceRecorder {
         }
     }
 
+    /** 关联父 run(多 Agent 协作的子 run);失败只告警 */
+    public void linkParent(String runId, String parentRunId) {
+        if (!enabled() || runId == null || parentRunId == null) {
+            return;
+        }
+        try {
+            transactionTemplate.executeWithoutResult(tx -> runRepository.findByRunId(runId)
+                    .ifPresent(run -> {
+                        run.setParentRunId(parentRunId);
+                        runRepository.save(run);
+                    }));
+        } catch (Exception e) {
+            fail("link-parent");
+            log.warn("[agent-trace] 关联父轨迹失败 runId={} parent={}: {}", runId, parentRunId,
+                    e.getMessage());
+        }
+    }
+
+    /** 子 run(多 Agent 协作树) */
+    public List<RunView> childRuns(String parentRunId) {
+        return runRepository.findByParentRunIdOrderByStartedAtAsc(parentRunId).stream()
+                .map(this::toView).toList();
+    }
+
     /** 追加一步;失败只告警 */
     public void appendStep(String runId, int stepNo, String phase, String toolName,
                            String input, String output, String status, String error, long latencyMs) {
@@ -182,8 +206,9 @@ public class AgentTraceRecorder {
     private RunView toView(AgentRunEntity e) {
         List<StepView> steps = stepRepository.findByRunIdOrderByStepNoAsc(e.getRunId()).stream()
                 .map(StepView::from).toList();
-        return new RunView(e.getRunId(), e.getTicketId(), e.getTenantId(), e.getAgentName(),
-                e.getMode(), e.getStatus(), e.getGoal(), e.getFinalConfidence(), e.getStopReason(),
+        return new RunView(e.getRunId(), e.getTicketId(), e.getTenantId(), e.getParentRunId(),
+                e.getAgentName(), e.getMode(), e.getStatus(), e.getGoal(), e.getFinalConfidence(),
+                e.getStopReason(),
                 e.getStepCount(), e.getToolCallCount(), e.getPromptTokens(), e.getCompletionTokens(),
                 e.getCost(), e.getLatencyMs(), e.getStartedAt(), e.getFinishedAt(), steps);
     }
@@ -219,7 +244,8 @@ public class AgentTraceRecorder {
     }
 
     /** 轨迹 run 视图 */
-    public record RunView(String runId, String ticketId, String tenantId, String agentName,
+    public record RunView(String runId, String ticketId, String tenantId, String parentRunId,
+                          String agentName,
                           String mode, String status, String goal, Double finalConfidence,
                           String stopReason, int stepCount, int toolCallCount,
                           int promptTokens, int completionTokens, double cost, long latencyMs,

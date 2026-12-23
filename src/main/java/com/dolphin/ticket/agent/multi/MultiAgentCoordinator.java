@@ -1,5 +1,7 @@
 package com.dolphin.ticket.agent.multi;
 
+import com.dolphin.ticket.action.ActionProposal;
+import com.dolphin.ticket.action.ActionRegistry;
 import com.dolphin.ticket.agent.DiagnosisAgent;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.observability.AgentRunContext;
@@ -30,12 +32,14 @@ public class MultiAgentCoordinator {
     }
 
     private final ProposalReviewer reviewer;
+    private final ActionRegistry actionRegistry;
     private final AgentTraceRecorder traceRecorder;
     private final AuditLogger auditLogger;
 
-    public MultiAgentCoordinator(ProposalReviewer reviewer, AgentTraceRecorder traceRecorder,
-                                 AuditLogger auditLogger) {
+    public MultiAgentCoordinator(ProposalReviewer reviewer, ActionRegistry actionRegistry,
+                                 AgentTraceRecorder traceRecorder, AuditLogger auditLogger) {
         this.reviewer = reviewer;
+        this.actionRegistry = actionRegistry;
         this.traceRecorder = traceRecorder;
         this.auditLogger = auditLogger;
     }
@@ -66,11 +70,33 @@ public class MultiAgentCoordinator {
             ProposalReviewer.Verdict verdict = reviewer.review(outcome);
             board.record(AgentRole.REVIEWER, "VERDICT", verdict.reason(),
                     verdict.approved() ? "APPROVED" : "REJECTED");
-            board.handoff(AgentRole.REVIEWER, AgentRole.COMMANDER, verdict.reason());
             run.step("REVIEW", verdict.reason(), verdict.approved() ? "通过" : "拒绝", "OK");
 
             if (!verdict.approved()) {
+                board.handoff(AgentRole.REVIEWER, AgentRole.COMMANDER, verdict.reason());
                 return escalate(board, run, ticketId, outcome, "review-rejected");
+            }
+
+            if (outcome.proposal() != null) {
+                // 仅生成处置意图,不执行;真实执行仍由审批令牌 + ActionExecutor 完成
+                board.handoff(AgentRole.REVIEWER, AgentRole.REMEDIATOR, "评审通过,生成处置意图");
+                String intent = renderIntent(outcome.proposal());
+                board.record(AgentRole.REMEDIATOR, "INTENT", intent, "OK");
+                run.step("REMEDIATE", intent, "待审批执行", "OK");
+
+                board.handoff(AgentRole.REMEDIATOR, AgentRole.VERIFIER, "校验处置意图");
+                String verify = verifyIntent(outcome.proposal());
+                boolean verified = verify == null;
+                board.record(AgentRole.VERIFIER, "VERDICT", verified ? "处置意图合法" : verify,
+                        verified ? "VERIFIED" : "REJECTED");
+                run.step("VERIFY", intent, verified ? "通过" : verify, "OK");
+                if (!verified) {
+                    board.handoff(AgentRole.VERIFIER, AgentRole.COMMANDER, verify);
+                    return escalate(board, run, ticketId, outcome, "verifier-rejected");
+                }
+                board.handoff(AgentRole.VERIFIER, AgentRole.COMMANDER, "处置意图校验通过");
+            } else {
+                board.handoff(AgentRole.REVIEWER, AgentRole.COMMANDER, verdict.reason());
             }
             board.record(AgentRole.COMMANDER, "DECISION", "通过评审,进入既有审批/执行链", "OK");
             run.step("DECISION", "COMMANDER", "通过评审,进入既有审批/执行链", "OK");
@@ -98,6 +124,21 @@ public class MultiAgentCoordinator {
         String report = outcome.report() == null ? "" : outcome.report();
         return new DiagnosisAgent.DiagnosisOutcome(report + "\n\n[评审] 转人工: " + stopReason,
                 null, true);
+    }
+
+    private String verifyIntent(ActionProposal proposal) {
+        if (!actionRegistry.isKnown(proposal.action())) {
+            return "动作未注册: " + proposal.action();
+        }
+        if (proposal.target() == null || proposal.target().isBlank()) {
+            return "处置目标为空";
+        }
+        return null;
+    }
+
+    private static String renderIntent(ActionProposal proposal) {
+        return "action=" + proposal.action() + " target=" + proposal.target()
+                + " params=" + proposal.params() + " confidence=" + proposal.confidence();
     }
 
     private void audit(String ticketId, AgentBoard board) {

@@ -50,6 +50,16 @@ public class AgentTraceController {
         return body;
     }
 
+    /** 协作 run 的子 run(多 Agent 父子轨迹) */
+    @GetMapping("/api/admin/agent-runs/{runId}/children")
+    @RequirePermission(Permission.METRICS_READ)
+    public Map<String, Object> children(@PathVariable String runId) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("runId", runId);
+        body.put("runs", recorder.childRuns(runId));
+        return body;
+    }
+
     /** 单次 run 详情 */
     @GetMapping("/api/admin/agent-runs/{runId}")
     @RequirePermission(Permission.METRICS_READ)

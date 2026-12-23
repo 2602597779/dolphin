@@ -90,6 +90,18 @@ class AgentTraceRecorderTest {
     }
 
     @Test
+    void childRunIsLinkedToParent() {
+        String parent = recorder.startRun("diagnosis-multi", "T7", null, "协作", "MULTI");
+        String child = recorder.startRun("diagnosis", "T7", null, "调查", "PLANNING");
+
+        recorder.linkParent(child, parent);
+
+        assertThat(recorder.findByRunId(child).orElseThrow().parentRunId()).isEqualTo(parent);
+        assertThat(recorder.childRuns(parent)).extracting(AgentTraceRecorder.RunView::runId)
+                .containsExactly(child);
+    }
+
+    @Test
     void disabledSwitchIsNoOp() {
         properties.setEnabled(false);
         assertThat(recorder.startRun("diagnosis", "T3", null, "goal", "LEGACY")).isNull();

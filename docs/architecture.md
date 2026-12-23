@@ -333,15 +333,21 @@ flowchart LR
 flowchart LR
     CM1[COMMANDER<br/>派发] --> INV[INVESTIGATOR<br/>legacy / planning 诊断]
     INV --> REV[REVIEWER<br/>确定性规则评审]
-    REV -->|通过| CM2[COMMANDER<br/>进入审批/执行]
+    REV -->|有写建议| REM[REMEDIATOR<br/>生成处置意图]
+    REM --> VER[VERIFIER<br/>动作注册/目标校验]
+    REV -->|无写建议| CM2[COMMANDER<br/>进入审批/执行]
+    VER -->|通过| CM2
     REV -->|拒绝| HUMAN[转人工]
+    VER -->|拒绝| HUMAN
 ```
 
 - 调查角色通过 `Investigator` 函数接口注入，复用既有诊断实现，不重复推理。
 - 评审不调用模型：契约非法/报告为空/置信度低于阈值拒绝；无写操作建议通过。
+- `REMEDIATOR` 只生成意图文本，不执行；`VERIFIER` 校验动作已在 `ActionRegistry` 注册且目标非空，失败转人工。真实执行仍在审批令牌 + `ActionExecutor`。
 - `AgentBoard` 记录角色产出与 handoff；协作 run 以 `diagnosis-multi`/`MULTI` 写 V20，并产生 `agent-handoff` 审计事件。
-- 开关 `dolphin.agent.multi-agent.enabled` 默认关闭；调查异常与评审拒绝都收敛为 `proposalInvalid=true` 转人工。
-- 边界：当前只有诊断阶段协作；Remediator/Verifier、父子 run 关联与实时看板未实现。
+- 父子轨迹：子 run 自动写 `parent_run_id`（V22），`/api/admin/agent-runs/{runId}/children` 查询协作树。
+- 开关 `dolphin.agent.multi-agent.enabled` 默认关闭；调查异常、评审拒绝与校验失败都收敛为 `proposalInvalid=true` 转人工。
+- 边界：只有诊断/意图校验阶段协作；无在线实时看板与多模型并发协商。
 
 ## 17. 长期情景记忆（D，V21）
 

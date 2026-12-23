@@ -12,6 +12,8 @@ public interface AgentRunRepository extends JpaRepository<AgentRunEntity, Long> 
 
     List<AgentRunEntity> findByTicketIdOrderByStartedAtAsc(String ticketId);
 
+    List<AgentRunEntity> findByParentRunIdOrderByStartedAtAsc(String parentRunId);
+
     List<AgentRunEntity> findTop100ByOrderByStartedAtDesc();
 
     List<AgentRunEntity> findTop100ByStatusOrderByStartedAtDesc(String status);

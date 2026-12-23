@@ -27,6 +27,10 @@ public class AgentRunEntity {
     @Column(name = "tenant_id", length = 64)
     private String tenantId;
 
+    /** 父 run(多 Agent 协作 run);顶层 run 为 null */
+    @Column(name = "parent_run_id", length = 64)
+    private String parentRunId;
+
     @Column(name = "agent_name", nullable = false, length = 64)
     private String agentName;
 
@@ -98,6 +102,14 @@ public class AgentRunEntity {
 
     public String getTenantId() {
         return tenantId;
+    }
+
+    public String getParentRunId() {
+        return parentRunId;
+    }
+
+    public void setParentRunId(String parentRunId) {
+        this.parentRunId = parentRunId;
     }
 
     public String getAgentName() {

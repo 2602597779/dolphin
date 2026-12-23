@@ -48,6 +48,9 @@ public final class AgentRunContext implements AutoCloseable {
         AgentRunContext previous = CURRENT.get();
         String runId = recorder == null ? null
                 : recorder.startRun(agentName, ticketId, tenantId, goal, mode);
+        if (runId != null && previous != null && previous.runId() != null) {
+            recorder.linkParent(runId, previous.runId());
+        }
         AgentRunContext context = new AgentRunContext(recorder, runId, previous);
         CURRENT.set(context);
         if (recorder != null && runId != null) {

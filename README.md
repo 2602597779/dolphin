@@ -1219,7 +1219,7 @@ Agent 的每次任务落一条 `agent_run`，每个决策步骤落 `agent_step`�
 - **工具埋点**：诊断 Agent 的 `ResourceTools/DiagnosisTools` 经 `TracedToolCallback` 装饰，Spring AI 每次工具调用自动写入 step；无轨迹上下文时行为不变。
 - **成本归因**：`LlmUsageContext` 增加线程级 usage 监听，`AgentRunContext` 注册后把每次模型调用的 token/成本累加到 run 与最近一步。
 - **安全**：摘要统一走 `PiiMasker` 并按 `dolphin.agent.trace.max-summary-chars` 截断；完整输入不落库；轨迹落库失败只告警，不影响 Agent 主流程。
-- **查询**：`GET /api/tickets/{id}/agent-trace`（租户/team 范围与工单一致）、`GET /api/admin/agent-runs?status=`、`GET /api/admin/agent-runs/{runId}`（需 `METRICS_READ`）。
+- **查询**：`GET /api/tickets/{id}/agent-trace`（租户/team 范围与工单一致）、`GET /api/admin/agent-runs?status=`、`GET /api/admin/agent-runs/{runId}`、`GET /api/admin/agent-runs/{runId}/children`（需 `METRICS_READ`）。
 - **指标**：`dolphin.agent.runs{status}`、`steps{phase}`、`tokens{direction}`、`cost`、`trace.persist.failures{phase}`。
 - **评测**：`AgentTrajectoryEvalTest` 用 scripted tool calls 断言必调工具、最大步数、禁用工具与异常收敛；`PlanningVsLegacyEvalTest` 在同一批故障剧本上对照 legacy 单轮轨迹与 planning 循环的证据覆盖、工具调用数、根因收敛、重规划可见性与写操作拦截。
 
@@ -1258,12 +1258,14 @@ dolphin:
 
 ## 多 Agent 协作（C，默认关闭）
 
-在诊断节点前增加一层确定性协作：`COMMANDER 派发 → INVESTIGATOR 调查 → REVIEWER 评审 → COMMANDER 裁决`。
+在诊断节点前增加一层确定性协作：`COMMANDER 派发 → INVESTIGATOR 调查 → REVIEWER 评审 → REMEDIATOR 生成意图 → VERIFIER 校验 → COMMANDER 裁决`。
 
 - **调查角色复用**：`Investigator` 由既有 legacy 或 planning 诊断实现注入，不重复实现推理。
 - **评审是规则而非模型**：契约非法/报告为空/动作建议置信度低于 `review-min-confidence` 一律拒绝并转人工；无写操作建议则通过。
-- **AgentBoard**：按顺序记录角色产出与 handoff（`COMMANDER->INVESTIGATOR`、`INVESTIGATOR->REVIEWER`、`REVIEWER->COMMANDER`），并通过 `agent-handoff` 审计事件留痕。
-- **轨迹**：协作 run 以 `agent_name=diagnosis-multi`、`mode=MULTI` 写入 V20，回放 `DISPATCH/HANDOFF/REVIEW/DECISION`。
+- **处置意图不执行**：`REMEDIATOR` 只把动作建议渲染成意图文本；`VERIFIER` 校验动作已在 `ActionRegistry` 注册且目标非空，失败转人工。真实执行仍走审批令牌 + `ActionExecutor`。
+- **AgentBoard**：按顺序记录角色产出与 handoff（`COMMANDER->INVESTIGATOR`、`INVESTIGATOR->REVIEWER`、`REVIEWER->REMEDIATOR`、`REMEDIATOR->VERIFIER`、`VERIFIER->COMMANDER`），并通过 `agent-handoff` 审计事件留痕。
+- **父子轨迹**：`AgentRunContext` 自动把协作 run 下的调查 run 关联到 `parent_run_id`（V22）；`GET /api/admin/agent-runs/{runId}/children` 可查看协作树。
+- **轨迹步骤**：协作 run 以 `agent_name=diagnosis-multi`、`mode=MULTI` 写入 V20，回放 `DISPATCH/HANDOFF/REVIEW/REMEDIATE/VERIFY/DECISION`。
 - **失败收敛**：调查异常、评审拒绝都返回 `proposalInvalid=true`，沿既有路由转人工，不新增写操作面。
 - **回退**：开关关闭时完全走原单 Agent 诊断（planning 开关仍可独立控制）。
 
@@ -1275,7 +1277,7 @@ dolphin:
       review-min-confidence: 0.6
 ```
 
-边界：C.1 只覆盖诊断→评审→裁决；Remediator/Verifier 角色、跨 run 的父子轨迹与在线协作看板在后续。
+边界：协作只发生在诊断/意图校验阶段，真正的执行与验证仍在审批执行链；无在线实时看板与多模型并发协商。
 
 ## 长期情景记忆（D，V21）
 

@@ -1,6 +1,7 @@
 package com.dolphin.ticket.agent.multi;
 
 import com.dolphin.ticket.action.ActionProposal;
+import com.dolphin.ticket.action.ActionRegistry;
 import com.dolphin.ticket.agent.DiagnosisAgent;
 import com.dolphin.ticket.infra.audit.AuditLogger;
 import com.dolphin.ticket.observability.AgentRunContext;
@@ -30,6 +31,7 @@ class MultiAgentCoordinatorTest {
 
     private final AgentTraceRecorder recorder = mock(AgentTraceRecorder.class);
     private final AuditLogger auditLogger = mock(AuditLogger.class);
+    private final ActionRegistry actionRegistry = mock(ActionRegistry.class);
     private final List<String> phases = new ArrayList<>();
     private final AtomicReference<String> finishStatus = new AtomicReference<>();
     private final AtomicReference<String> stopReason = new AtomicReference<>();
@@ -39,7 +41,8 @@ class MultiAgentCoordinatorTest {
     @BeforeEach
     void setUp() {
         MultiAgentProperties properties = new MultiAgentProperties();
-        coordinator = new MultiAgentCoordinator(new ProposalReviewer(properties), recorder, auditLogger);
+        coordinator = new MultiAgentCoordinator(new ProposalReviewer(properties), actionRegistry,
+                recorder, auditLogger);
         when(recorder.startRun(anyString(), any(), any(), anyString(), anyString())).thenReturn("run-multi");
         doAnswer(inv -> {
             phases.add(inv.getArgument(2) + ":" + inv.getArgument(6));
@@ -55,6 +58,7 @@ class MultiAgentCoordinatorTest {
 
     @Test
     void approvedOutcomePassesThroughWithHandoffTrace() {
+        when(actionRegistry.isKnown("restartInstance")).thenReturn(true);
         DiagnosisAgent.DiagnosisOutcome outcome = new DiagnosisAgent.DiagnosisOutcome(
                 "根因:CPU 过载", new ActionProposal("restartInstance", "i-1", Map.of(), 0.9), false);
 
@@ -65,11 +69,31 @@ class MultiAgentCoordinatorTest {
         assertThat(result).isSameAs(outcome);
         assertThat(finishStatus.get()).isEqualTo(AgentRunContext.STATUS_SUCCESS);
         assertThat(stopReason.get()).isEqualTo("accepted");
-        assertThat(phases).contains("DISPATCH:OK", "HANDOFF:OK", "REVIEW:OK", "DECISION:OK");
+        assertThat(phases).contains("DISPATCH:OK", "HANDOFF:OK", "REVIEW:OK",
+                "REMEDIATE:OK", "VERIFY:OK", "DECISION:OK");
         verify(auditLogger).log(eq("T1"), eq("agent-handoff"),
                 contains("COMMANDER->INVESTIGATOR"));
         verify(auditLogger).log(eq("T1"), eq("agent-handoff"),
                 contains("INVESTIGATOR->REVIEWER"));
+        verify(auditLogger).log(eq("T1"), eq("agent-handoff"),
+                contains("REMEDIATOR->VERIFIER"));
+    }
+
+    @Test
+    void unknownActionIsRejectedByVerifier() {
+        when(actionRegistry.isKnown("restartInstance")).thenReturn(false);
+        DiagnosisAgent.DiagnosisOutcome outcome = new DiagnosisAgent.DiagnosisOutcome(
+                "根因:CPU 过载", new ActionProposal("restartInstance", "i-1", Map.of(), 0.9), false);
+
+        DiagnosisAgent.DiagnosisOutcome result = coordinator.diagnose(
+                (t, ten, raw, cls, sim, hist) -> outcome,
+                "T6", null, "实例不可用", Map.of(), "", "");
+
+        assertThat(result.proposalInvalid()).isTrue();
+        assertThat(result.report()).contains("verifier-rejected");
+        assertThat(finishStatus.get()).isEqualTo(AgentRunContext.STATUS_ESCALATED);
+        assertThat(stopReason.get()).isEqualTo("verifier-rejected");
+        assertThat(phases).contains("VERIFY:OK");
     }
 
     @Test
