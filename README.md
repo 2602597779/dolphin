@@ -23,6 +23,16 @@ mvn -q package -DskipTests; java -jar target\dolphin-0.0.1-SNAPSHOT.jar --spring
 
 > 提示：Windows PowerShell 下 curl 内联中文 JSON 易踩编码坑，建议把请求体存为 **UTF-8（无 BOM）** 文件后用 `--data-binary "@文件"` 发送。以下输出均为本机真实运行结果。
 
+### 演示 Agent 能力（规划 + 多 Agent）
+
+默认 offline 走 legacy 诊断；叠加 `demo-agent` profile 会打开规划式诊断与多 Agent 协作：
+
+```powershell
+mvn spring-boot:run "-Dspring-boot.run.profiles=offline,demo-agent"
+```
+
+提交工单后可从 `GET /api/tickets/{id}/agent-trace` 看到 `PLAN/ACT/OBSERVE/REPLAN/SYNTHESIZE`、`DISPATCH/REVIEW/REMEDIATE/VERIFY`，以及协作 run 的父子轨迹。
+
 ### 鉴权（租户模型）：所有 /api/tickets 请求须携带 X-API-Key
 
 启动时自动灌入两个演示租户（生产环境由客户入驻流程发钥，demo key 仅限离线演示）：
@@ -1288,6 +1298,31 @@ dolphin:
 - **租户隔离**：模型参数不含 `tenantId`，由 `IncidentTenantContext` 在诊断入口绑定当前租户；非空租户只查本租户，内部渠道（null）查全量。
 - **工具面**：`searchSimilarIncidents` 同时接入 legacy 诊断与 planning 白名单（第 8 个只读工具）。
 - **边界**：词面检索不是语义向量检索；根因字段暂未单独结构化；情景质量分依赖 CSAT，后续可接入质检结果。
+
+## Agent 平台控制面（V23）
+
+把 Agent/工具从“代码里的硬编码”提升为可治理的台账，支持运行期启停而无需重发布。
+
+| 接口 | 权限 | 说明 |
+|---|---|---|
+| `GET /api/admin/platform/agents` | METRICS_READ | Agent 定义、版本、阶段、负责人、启停 |
+| `PUT /api/admin/platform/agents/{name}` | PLATFORM_MANAGE | 更新启停/版本/负责人，留审计 |
+| `GET /api/admin/platform/tools` | METRICS_READ | 工具风险等级与启停 |
+| `PUT /api/admin/platform/tools/{name}` | PLATFORM_MANAGE | 启停工具，留审计 |
+
+- **运行期生效**：`planning-diagnosis`/`multi-agent` 台账停用时回退 legacy；工具台账停用时规划白名单判定为不可用。
+- **只能收紧不能放开**：工具仍受代码静态白名单约束，台账启用不会让未注册工具被执行。
+- **双重防御**：台账缺行按启用处理，避免存量部署因数据缺失而瘫痪。
+
+## 事故管理（V24，第二条 SRE 业务线）
+
+告警按 CI/规则聚合为事故，与工单解耦：工单处理单次诉求，事故表达“一段时间内同一对象的告警簇”。
+
+- **聚合**：Alertmanager webhook 受理后按 `instance/service/job` 或告警规则名合并未解决事故；新告警递增计数并按 P1>P2>P3 升级严重度。
+- **状态机**：`OPEN → ACKNOWLEDGED → RESOLVED`；确认/解决走 `INCIDENT_MANAGE`，读走 `INCIDENT_READ`。
+- **接口**：`GET /api/incidents`、`GET /api/incidents/{id}`、`POST /api/incidents/{id}/acknowledge`、`POST /api/incidents/{id}/resolve`。
+- **指标**：`dolphin.incidents{action=opened|updated|resolved}`。
+- **与工单关系**：事故保留 `primary_ticket_id` 关联字段；告警诊断/通知链路不变。
 
 ## 变更管理（V17）
 

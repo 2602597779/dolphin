@@ -366,7 +366,40 @@ flowchart LR
 - 工具 `searchSimilarIncidents` 同时接入 legacy 诊断与 planning 白名单。
 - 边界：非语义检索；根因未结构化；质量分暂取 CSAT 归一值。
 
-## 18. 配置切换（默认单机，接口留口）
+## 18. Agent 平台控制面（V23）
+
+```mermaid
+flowchart LR
+    ADMIN[ADMIN<br/>PLATFORM_MANAGE] --> API[/api/admin/platform/*]
+    API --> REG[(agent_definition<br/>tool_definition)]
+    REG --> GATE{运行期判定}
+    GATE -->|Agent 停用| FALLBACK[回退 legacy]
+    GATE -->|工具停用| BLOCK[规划白名单不可用]
+```
+
+- Agent 定义含版本、阶段、负责人、启停；工具定义含 READ/WRITE 风险与启停。
+- 运行期只收紧：`planning-diagnosis`/`multi-agent` 台账停用回退 legacy；工具台账停用使规划白名单判定失败（fail-closed）。
+- 静态白名单仍是事实来源，台账启用不能放开未注册工具；台账缺行按启用处理。
+- 写操作走 `PLATFORM_MANAGE`（仅 ADMIN）并留审计。
+
+## 19. 事故管理（V24）
+
+```mermaid
+flowchart LR
+    AM[Alertmanager webhook] --> DEDUP[告警去重]
+    DEDUP --> INC[IncidentService<br/>按 CI/规则聚合]
+    INC --> DB[(incident)]
+    INC --> M[dolphin.incidents]
+    OPS[INCIDENT_MANAGE] --> ACK[确认/解决]
+    ACK --> DB
+```
+
+- 事故与工单解耦：工单是单次诉求，事故是告警簇；`primary_ticket_id` 保留关联。
+- 聚合键为 `ci:<instance/service/job>` 或 `alert:<rule>`；未解决事故合并，严重度按 P1>P2>P3 升级。
+- 状态机 `OPEN → ACKNOWLEDGED → RESOLVED`，解决必须写复盘摘要。
+- 聚合失败不影响告警受理与诊断主链路。
+
+## 20. 配置切换（默认单机，接口留口）
 
 | 维度 | 默认 | 可选 |
 | --- | --- | --- |

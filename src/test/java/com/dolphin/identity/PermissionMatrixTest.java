@@ -49,6 +49,15 @@ class PermissionMatrixTest {
     }
 
     @Test
+    void incidentAndPlatformPermissionsAreLeastPrivilege() {
+        assertThat(PermissionMatrix.allows(Role.VIEWER, Permission.INCIDENT_READ)).isTrue();
+        assertThat(PermissionMatrix.allows(Role.VIEWER, Permission.INCIDENT_MANAGE)).isFalse();
+        assertThat(PermissionMatrix.allows(Role.AGENT, Permission.INCIDENT_MANAGE)).isTrue();
+        assertThat(PermissionMatrix.allows(Role.AGENT, Permission.PLATFORM_MANAGE)).isFalse();
+        assertThat(PermissionMatrix.allows(Role.ADMIN, Permission.PLATFORM_MANAGE)).isTrue();
+    }
+
+    @Test
     void adminHasEveryPermission() {
         for (Permission permission : Permission.values()) {
             assertThat(PermissionMatrix.allows(Role.ADMIN, permission))

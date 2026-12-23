@@ -78,6 +78,7 @@ public class TicketGraphConfig {
                                        com.dolphin.ticket.agent.PlanningProperties planningProperties,
                                        com.dolphin.ticket.agent.multi.MultiAgentCoordinator multiAgentCoordinator,
                                        com.dolphin.ticket.agent.multi.MultiAgentProperties multiAgentProperties,
+                                       com.dolphin.ticket.platform.AgentRegistryService agentRegistry,
                                        KbAnswerAgent kbAnswerAgent,
                                        ReplyAgent replyAgent,
                                        TicketRetriever ticketRetriever,
@@ -127,16 +128,21 @@ public class TicketGraphConfig {
             String history = TicketState.str(state, TicketState.CONVERSATION_HISTORY, "");
             String similarText = String.join("\n", similar);
             // 情景记忆工具按线程作用域租户查询,模型参数里不暴露 tenantId
+            // 注册表只能收紧开关:配置开启但台账停用时回退 legacy
+            boolean planningOn = planningProperties.isEnabled()
+                    && agentRegistry.isEnabled("planning-diagnosis");
+            boolean multiOn = multiAgentProperties.isEnabled()
+                    && agentRegistry.isEnabled("multi-agent");
             DiagnosisAgent.DiagnosisOutcome outcome =
                     com.dolphin.ticket.memory.IncidentTenantContext.call(tenantId, () -> {
-                        if (multiAgentProperties.isEnabled()) {
+                        if (multiOn) {
                             return multiAgentCoordinator.diagnose(
-                                    planningProperties.isEnabled()
+                                    planningOn
                                             ? planningDiagnosisAgent::diagnose
                                             : diagnosisAgent::diagnose,
                                     ticketId, tenantId, raw, classification, similarText, history);
                         }
-                        if (planningProperties.isEnabled()) {
+                        if (planningOn) {
                             return planningDiagnosisAgent.diagnose(ticketId, tenantId, raw,
                                     classification, similarText, history);
                         }

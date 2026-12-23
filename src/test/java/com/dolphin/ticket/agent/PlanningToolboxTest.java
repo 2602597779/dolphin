@@ -1,9 +1,11 @@
 package com.dolphin.ticket.agent;
 
 import com.dolphin.ticket.memory.IncidentMemoryTools;
+import com.dolphin.ticket.platform.ToolRegistryService;
 import com.dolphin.ticket.tool.DiagnosisTools;
 import com.dolphin.ticket.tool.ResourceTools;
 import com.dolphin.ticket.tool.TopologyTools;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -21,8 +23,14 @@ class PlanningToolboxTest {
     private final DiagnosisTools diagnosisTools = mock(DiagnosisTools.class);
     private final TopologyTools topologyTools = mock(TopologyTools.class);
     private final IncidentMemoryTools incidentMemoryTools = mock(IncidentMemoryTools.class);
+    private final ToolRegistryService toolRegistry = mock(ToolRegistryService.class);
     private final PlanningToolbox toolbox = new PlanningToolbox(resourceTools, diagnosisTools,
-            topologyTools, incidentMemoryTools);
+            topologyTools, incidentMemoryTools, toolRegistry);
+
+    @BeforeEach
+    void setUp() {
+        when(toolRegistry.isEnabled(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+    }
 
     @Test
     void dispatchesResourceAndDiagnosisTools() {
@@ -58,6 +66,14 @@ class PlanningToolboxTest {
         assertThat(toolbox.execute("searchSimilarIncidents", Map.of("query", "OOM")))
                 .isEqualTo("历史情景");
         assertThat(toolbox.supports("searchSimilarIncidents")).isTrue();
+    }
+
+    @Test
+    void registryCanDisableWhitelistedTool() {
+        when(toolRegistry.isEnabled("getLogs")).thenReturn(false);
+
+        assertThat(toolbox.supports("getLogs")).isFalse();
+        assertThat(toolbox.supports("getMetrics")).isTrue();
     }
 
     @Test

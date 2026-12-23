@@ -26,11 +26,15 @@
 
 已覆盖：Agent 轨迹（V20：run/step、诊断工具埋点、token/成本归因、轨迹查询与离线轨迹评测）。
 
+已覆盖：Agent 平台控制面（V23：Agent/工具台账、运行期启停、`PLATFORM_MANAGE` 审计）与事故管理最小闭环（V24：告警聚合、确认/解决、指标；与工单解耦）。
+
 Agent 能力边界（当前约 L3 起步）：
 - 规划：已有 `PlanningDiagnosisAgent` 的 Plan→Act→Observe→Replan→Synthesize，默认关闭；legacy vs planning 已有脚本桩对照评测，但真实模型计划稳定性仍需 live 验证。
-- 工具面：规划白名单 7 个只读工具；服务拓扑为确定性模拟数据，近期变更读真实台账摘要；尚无全量 CMDB/调用链工具。
+- 工具面：规划白名单 8 个只读工具；服务拓扑为确定性模拟数据，近期变更读真实台账摘要；尚无全量 CMDB/调用链工具。
 - 多 Agent：已有 COMMANDER/INVESTIGATOR/REVIEWER/REMEDIATOR/VERIFIER 协作与 handoff、父子 run 关联（默认关闭）；无在线实时看板或多模型并发协商。
 - 长期记忆：已有 V21 `incident_episode` 情景记忆（结单沉淀 + 租户隔离 + 词面召回）；非语义向量检索，根因未结构化。
+- 事故：已有告警聚合/确认/解决与指标；无 on-call 排班、升级策略、事故角色、复盘模板与自动生成复盘。
+- 平台控制面：已有 Agent/工具启停与版本台账；无 Agent 评测中心、配额中心、灰度发布与在线调试台。
 - 轨迹：工具级埋点覆盖诊断/规划；分诊/回复/质检只记 run 级；无保留期清理任务。
 - 评测：轨迹评测与规划循环用 scripted 模型/工具，不是完整真实模型轨迹回归。
 
@@ -47,8 +51,8 @@ Agent 能力边界（当前约 L3 起步）：
 - **单实例默认**：会话、任务队列、限流默认进程内；多实例需切 jdbc/redis，但未做集群压测。
 - **无跨进程重建执行**：jdbc 任务队列只提供留痕/抢占/孤儿标记，崩溃后不自动重建图执行。
 - **可观测**：暴露 Prometheus 指标与告警规则，但无 OpenTelemetry 跨服务 trace、无日志聚合链路。
-- **无 CI/CD 流水线**：本地脚本门禁（架构规则 + 单测）；GitHub Actions 未接入。
-- **无 K8s/Helm**：只有 Dockerfile + compose。
+- **CI/CD**：已有 GitHub Actions 跑全量单测（push/PR 到 main）；无构建产物发布、镜像推送与环境部署流水线。
+- **无 K8s/Helm**：只有 Dockerfile，没有 docker-compose。
 - **密钥**：审批令牌/JWT 密钥缺省时启动随机生成（重启失效）；无 KMS/Vault、无字段级加密。
 - **数据治理**：审计有保留期清理；无导出/删除 API、无多语言/时区策略。
 

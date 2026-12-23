@@ -35,21 +35,25 @@ public class PlanningToolbox {
     private final DiagnosisTools diagnosisTools;
     private final TopologyTools topologyTools;
     private final IncidentMemoryTools incidentMemoryTools;
+    private final com.dolphin.ticket.platform.ToolRegistryService toolRegistry;
 
     public PlanningToolbox(ResourceTools resourceTools, DiagnosisTools diagnosisTools,
-                           TopologyTools topologyTools, IncidentMemoryTools incidentMemoryTools) {
+                           TopologyTools topologyTools, IncidentMemoryTools incidentMemoryTools,
+                           com.dolphin.ticket.platform.ToolRegistryService toolRegistry) {
         this.resourceTools = resourceTools;
         this.diagnosisTools = diagnosisTools;
         this.topologyTools = topologyTools;
         this.incidentMemoryTools = incidentMemoryTools;
+        this.toolRegistry = toolRegistry;
     }
 
     public Set<String> allowedTools() {
         return ALLOWED;
     }
 
+    /** 静态白名单 + 注册表启停(注册表只能收紧,不能放开静态白名单) */
     public boolean supports(String tool) {
-        return tool != null && ALLOWED.contains(tool);
+        return tool != null && ALLOWED.contains(tool) && toolRegistry.isEnabled(tool);
     }
 
     /** 执行一次只读工具;参数缺失/工具未注册抛 IllegalArgumentException */

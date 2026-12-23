@@ -42,5 +42,11 @@ public enum Permission {
     /** 客户通知运维(outbox 回查/重放/消费) */
     NOTIFICATION_MANAGE,
     /** 用户/角色管理(预留) */
-    USER_MANAGE
+    USER_MANAGE,
+    /** Agent/工具注册表与运行策略维护 */
+    PLATFORM_MANAGE,
+    /** 查看事故 */
+    INCIDENT_READ,
+    /** 确认/解决事故 */
+    INCIDENT_MANAGE
 }

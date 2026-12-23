@@ -22,7 +22,8 @@ public final class PermissionMatrix {
                     Permission.HUMAN_LIST,
                     Permission.METRICS_READ,
                     Permission.KNOWLEDGE_READ,
-                    Permission.CHANGE_READ),
+                    Permission.CHANGE_READ,
+                    Permission.INCIDENT_READ),
             Role.AGENT, EnumSet.of(
                     Permission.TICKET_READ_ANY,
                     Permission.TICKET_ASSIGN,
@@ -33,7 +34,9 @@ public final class PermissionMatrix {
                     Permission.KNOWLEDGE_READ,
                     Permission.KNOWLEDGE_INGEST,
                     Permission.CHANGE_READ,
-                    Permission.CHANGE_MANAGE),
+                    Permission.CHANGE_MANAGE,
+                    Permission.INCIDENT_READ,
+                    Permission.INCIDENT_MANAGE),
             Role.APPROVER, EnumSet.of(
                     Permission.TICKET_READ_ANY,
                     Permission.TICKET_APPROVE,
@@ -42,7 +45,9 @@ public final class PermissionMatrix {
                     Permission.KNOWLEDGE_READ,
                     Permission.KNOWLEDGE_REVIEW,
                     Permission.CHANGE_READ,
-                    Permission.CHANGE_APPROVE),
+                    Permission.CHANGE_APPROVE,
+                    Permission.INCIDENT_READ,
+                    Permission.INCIDENT_MANAGE),
             Role.ADMIN, EnumSet.allOf(Permission.class)
     );
 

@@ -31,28 +31,34 @@ public class AlertInboundController {
     private final AuditLogger auditLogger;
     private final AlertDiagnosisService diagnosisService;
     private final AlertDiagnosisStore diagnosisStore;
+    private final com.dolphin.incident.IncidentService incidentService;
 
     public AlertInboundController(AlertDeduplicator deduplicator,
                                   AlertEventStore eventStore,
                                   AuditLogger auditLogger,
                                   AlertDiagnosisService diagnosisService,
-                                  AlertDiagnosisStore diagnosisStore) {
+                                  AlertDiagnosisStore diagnosisStore,
+                                  com.dolphin.incident.IncidentService incidentService) {
         this.deduplicator = deduplicator;
         this.eventStore = eventStore;
         this.auditLogger = auditLogger;
         this.diagnosisService = diagnosisService;
         this.diagnosisStore = diagnosisStore;
+        this.incidentService = incidentService;
     }
 
     /** Alertmanager webhook 回调端点(配置在 alertmanager.yml 的 receiver.url) */
     @PostMapping("/webhook")
     public Map<String, Object> webhook(@RequestBody AlertmanagerPayload payload) {
         if (payload == null || payload.alerts() == null || payload.alerts().isEmpty()) {
-            return Map.of("accepted", 0, "duplicated", 0, "diagnosisScheduled", 0);
+            return Map.of("accepted", 0, "duplicated", 0, "diagnosisScheduled", 0,
+                    "incidentsOpened", 0, "incidentsUpdated", 0);
         }
         int accepted = 0;
         int duplicated = 0;
         int scheduled = 0;
+        int incidentsOpened = 0;
+        int incidentsUpdated = 0;
         for (AlertmanagerPayload.AlertItem alert : payload.alerts()) {
             if (!deduplicator.acceptIfNew(alert.fingerprint(), alert.startsAt())) {
                 duplicated++;
@@ -64,6 +70,19 @@ public class AlertInboundController {
                     "fingerprint=%s name=%s severity=%s status=%s".formatted(
                             alert.fingerprint(), alert.alertName(), alert.severity(), alert.status()));
             accepted++;
+            try {
+                com.dolphin.incident.IncidentService.IngestResult incident =
+                        incidentService.ingest(alert.fingerprint(), alert.alertName(),
+                                alert.severity(), alert.summary(), ciRefOf(alert), null);
+                if (incident.created()) {
+                    incidentsOpened++;
+                } else {
+                    incidentsUpdated++;
+                }
+            } catch (Exception e) {
+                // 事故聚合失败不影响告警受理与诊断主链路
+                log.warn("[alert] 事故聚合失败 fingerprint={}: {}", alert.fingerprint(), e.getMessage());
+            }
             // M2:命中 alert_task 则异步触发 Agent 诊断(未命中仅受理,返回值不阻塞本响应)
             if (diagnosisService.schedule(alert)) {
                 scheduled++;
@@ -71,7 +90,22 @@ public class AlertInboundController {
         }
         return Map.of("accepted", accepted, "duplicated", duplicated,
                 "totalAccepted", eventStore.totalAccepted(),
-                "diagnosisScheduled", scheduled);
+                "diagnosisScheduled", scheduled,
+                "incidentsOpened", incidentsOpened, "incidentsUpdated", incidentsUpdated);
+    }
+
+    /** 告警归属对象:优先 instance/service,缺失时回退空(按告警规则聚合) */
+    private static String ciRefOf(AlertmanagerPayload.AlertItem alert) {
+        if (alert.labels() == null) {
+            return null;
+        }
+        for (String key : new String[]{"instance", "service", "job"}) {
+            String value = alert.labels().get(key);
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 
     /** 查看最近受理的告警事件(调试/演示) */

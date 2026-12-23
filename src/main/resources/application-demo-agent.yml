@@ -1,0 +1,8 @@
+# Agent 能力演示 profile:与 offline 叠加使用,默认链路即可看到规划/多 Agent/父子轨迹。
+# 启动:--spring.profiles.active=offline,demo-agent
+dolphin:
+  agent:
+    planning:
+      enabled: true
+    multi-agent:
+      enabled: true
